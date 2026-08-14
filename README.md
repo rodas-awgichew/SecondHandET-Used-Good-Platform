@@ -137,11 +137,6 @@ Found a bug? Please create an issue on the [Issues page](https://github.com/roda
 
 This project is currently unlicensed. See the LICENSE file for more information.
 
-## 👤 Author
-
-**Rodas Awgichew**
-- GitHub: [@rodas-awgichew](https://github.com/rodas-awgichew)
-
 ## 📧 Contact & Support
 
 For questions, suggestions, or support:
