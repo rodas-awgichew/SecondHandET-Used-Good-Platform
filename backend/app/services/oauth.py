@@ -44,4 +44,3 @@ async def fetch_google_userinfo(access_token: str) -> Dict:
         resp = await client.get(GOOGLE_USERINFO, headers=headers)
         resp.raise_for_status()
         return resp.json()
-*** End File

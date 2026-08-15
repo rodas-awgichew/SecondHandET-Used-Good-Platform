@@ -21,5 +21,13 @@ class Settings(BaseSettings):
     # CORS
     FRONTEND_ORIGIN: str = "http://localhost:3000"
 
+    # Backend origin (used to construct OAuth redirect URIs)
+    BACKEND_ORIGIN: str = "http://localhost:8000"
+
+    # OAuth (example: Google)
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_SCOPES: str = "openid email profile"
+
 
 settings = Settings()
