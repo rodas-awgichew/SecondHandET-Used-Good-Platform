@@ -4,6 +4,7 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
+from app.api.v1 import auth
 from app.core.config import settings
 
 limiter = Limiter(key_func=get_remote_address)
@@ -26,3 +27,4 @@ async def health():
     return {"status": "ok"}
 
 
+app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
