@@ -33,3 +33,5 @@ class UserPublic(BaseModel):
     is_verified: bool
     avg_rating: Optional[float]
     created_at: datetime
+    oauth_provider: Optional[str] = None
+    oauth_id: Optional[str] = None
