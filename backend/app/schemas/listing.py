@@ -16,8 +16,19 @@ class ListingImagePublic(BaseModel):
     order: int
 
 
+class ListingImageInput(BaseModel):
+    """What the client sends after uploading directly to Cloudinary via the
+    signed /uploads/signature flow. Both fields come straight back from
+    Cloudinary's own upload response — public_id is what lets us delete the
+    asset later (see ListingImage model comment)."""
+
+    url: str
+    public_id: str
+
+
 class SellerSummary(BaseModel):
-    """Minimal seller info shown on a listing """
+    """Minimal seller info shown on a listing — not the full UserPublic.
+    A buyer browsing listings doesn't need the seller's email, for instance."""
 
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
@@ -35,11 +46,17 @@ class ListingCreate(BaseModel):
     category_id: uuid.UUID
     city: str = Field(min_length=2, max_length=120)
     neighborhood: Optional[str] = Field(default=None, max_length=120)
-    image_urls: list[str] = Field(default_factory=list, max_length=10)
+    category_note: Optional[str] = Field(
+        default=None,
+        max_length=200,
+        description="Only meaningful when category is 'Other' — briefly describe what the item actually is.",
+    )
+    images: list[ListingImageInput] = Field(default_factory=list, max_length=10)
 
 
 class ListingUpdate(BaseModel):
-    """All fields optional """
+    """All fields optional — this is a partial update (PATCH), not a full
+    replacement. Only fields the client actually sends get changed."""
 
     title: Optional[str] = Field(default=None, min_length=3, max_length=200)
     description: Optional[str] = Field(default=None, min_length=10)
@@ -48,11 +65,13 @@ class ListingUpdate(BaseModel):
     category_id: Optional[uuid.UUID] = None
     city: Optional[str] = Field(default=None, min_length=2, max_length=120)
     neighborhood: Optional[str] = Field(default=None, max_length=120)
+    category_note: Optional[str] = Field(default=None, max_length=200)
     status: Optional[ListingStatus] = None
 
 
 class ListingListItem(BaseModel):
-    """Lighter-weight shape for the browse/search grid."""
+    """Lighter-weight shape for the browse/search grid — one image (the
+    cover), not the full gallery, and no description body."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -76,6 +95,7 @@ class ListingDetail(BaseModel):
     condition: Condition
     city: str
     neighborhood: Optional[str]
+    category_note: Optional[str]
     status: ListingStatus
     view_count: int
     created_at: datetime

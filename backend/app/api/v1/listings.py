@@ -15,10 +15,13 @@ from app.models.user import User
 from app.schemas.listing import (
     ListingCreate,
     ListingDetail,
+    ListingImageInput,
+    ListingImagePublic,
     ListingListItem,
     ListingUpdate,
     PaginatedListings,
 )
+from app.services.cloudinary_service import delete_asset
 
 router = APIRouter()
 
@@ -60,12 +63,17 @@ async def create_listing(
         category_id=payload.category_id,
         city=payload.city,
         neighborhood=payload.neighborhood,
+        category_note=payload.category_note,
     )
     db.add(listing)
     await db.flush()  # assigns listing.id without committing yet, so we can attach images in the same transaction
 
-    for i, url in enumerate(payload.image_urls):
-        db.add(ListingImage(listing_id=listing.id, url=url, order=i))
+    for i, image in enumerate(payload.images):
+        db.add(
+            ListingImage(
+                listing_id=listing.id, url=image.url, public_id=image.public_id, order=i
+            )
+        )
 
     await db.commit()
 
@@ -206,4 +214,66 @@ async def delete_listing(
 ):
     listing = await _get_owned_listing(listing_id, current_user, db)
     await db.delete(listing)
+    await db.commit()
+
+
+@router.post("/{listing_id}/images", response_model=list[ListingImagePublic], status_code=status.HTTP_201_CREATED)
+async def add_listing_images(
+    listing_id: uuid.UUID,
+    payload: list[ListingImageInput],
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Appends images to an existing listing — separate from creation so
+    editing a listing's gallery doesn't require re-sending the whole
+    listing body. Images are still uploaded to Cloudinary client-side
+    first; this just persists the resulting URLs/public_ids."""
+    listing = await _get_owned_listing(listing_id, current_user, db)
+
+    existing_count_stmt = select(func.count()).select_from(ListingImage).where(
+        ListingImage.listing_id == listing_id
+    )
+    existing_count = (await db.execute(existing_count_stmt)).scalar_one()
+
+    if existing_count + len(payload) > 10:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A listing can have at most 10 images",
+        )
+
+    new_images = [
+        ListingImage(
+            listing_id=listing.id,
+            url=img.url,
+            public_id=img.public_id,
+            order=existing_count + i,
+        )
+        for i, img in enumerate(payload)
+    ]
+    db.add_all(new_images)
+    await db.commit()
+    for img in new_images:
+        await db.refresh(img)
+    return new_images
+
+
+@router.delete("/{listing_id}/images/{image_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_listing_image(
+    listing_id: uuid.UUID,
+    image_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await _get_owned_listing(listing_id, current_user, db)  # enforces ownership before touching the image
+
+    image = await db.get(ListingImage, image_id)
+    if image is None or image.listing_id != listing_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found on this listing")
+
+    # Delete from Cloudinary first — if this fails, we keep the DB row so
+    # we don't end up with an orphaned file and no record of it existing.
+    # (Requires real Cloudinary credentials to actually succeed; see README.)
+    delete_asset(image.public_id)
+
+    await db.delete(image)
     await db.commit()
