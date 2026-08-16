@@ -4,9 +4,12 @@ from typing import Optional
 
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
+from app.models.user import IDVerificationStatus
+
 
 class UserRegister(BaseModel):
-    """What a client sends to create an account."""
+    """What a client sends to create an account. Note: no id, no is_verified,
+    no avg_rating — those aren't the client's to set."""
 
     name: str = Field(min_length=2, max_length=120)
     phone: str = Field(min_length=9, max_length=20)
@@ -16,14 +19,31 @@ class UserRegister(BaseModel):
 
 
 class UserLogin(BaseModel):
-    phone: str
+    """Accepts either phone or email as the identifier — phone stays the
+    required, unique anchor identity (see UserRegister), but a user who
+    also has an email on file shouldn't be forced to remember which one
+    they registered with."""
+
+    identifier: str
     password: str
 
 
-class UserPublic(BaseModel):
-    """What we send back"""
+class SubmitIDVerification(BaseModel):
+    """Uploaded client-side to Cloudinary first (same pattern as listing
+    images), then the resulting URL is submitted here alongside the ID
+    number. This only ever sets status to 'pending' — a human reviews it
+    before is_verified can become True. No endpoint in this codebase sets
+    is_verified directly from user input."""
 
-    model_config = ConfigDict(from_attributes=True)  
+    national_id_number: str = Field(min_length=4, max_length=50)
+    national_id_photo_url: str
+
+
+class UserPublic(BaseModel):
+    """What we send back. No password_hash field exists here at all —
+    it's not filtered out, it's structurally absent."""
+
+    model_config = ConfigDict(from_attributes=True)  # lets us build this straight from the ORM object
 
     id: uuid.UUID
     name: str
@@ -31,6 +51,7 @@ class UserPublic(BaseModel):
     email: Optional[str]
     city: Optional[str]
     is_verified: bool
+    id_verification_status: IDVerificationStatus
     avg_rating: Optional[float]
     created_at: datetime
     oauth_provider: Optional[str] = None
