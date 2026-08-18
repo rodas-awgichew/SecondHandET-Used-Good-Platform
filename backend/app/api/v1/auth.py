@@ -1,6 +1,12 @@
+import hashlib
+import logging
+import secrets
 import uuid
+from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import httpx
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
@@ -17,12 +23,127 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
+from app.models.password_reset_token import PasswordResetToken
 from app.models.user import User
-from app.schemas.auth import LoginResponse, RefreshRequest, TokenPair
+from app.schemas.auth import (
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
+    LoginResponse,
+    RefreshRequest,
+    ResetPasswordRequest,
+    TokenPair,
+)
 from app.schemas.user import UserLogin, UserPublic, UserRegister
 from app.services import oauth as oauth_service
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
+
+
+def _hash_reset_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _send_reset_email(recipient: str, reset_url: str) -> None:
+    body = (
+        "We received a request to reset your password.\n\n"
+        f"Reset it here: {reset_url}\n\n"
+        f"This link expires in {settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES} minutes "
+        "and can only be used once. If you did not make this request, you can ignore this email."
+    )
+    try:
+        response = httpx.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": f"Bearer {settings.RESEND_API_KEY}"},
+            json={
+                "from": settings.RESEND_FROM,
+                "to": [recipient],
+                "subject": "Reset your Secondhand ET password",
+                "text": body,
+            },
+            timeout=10.0,
+        )
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        logger.error("Resend rejected password reset email: status=%s body=%s", exc.response.status_code, exc.response.text)
+        raise
+    except httpx.HTTPError:
+        logger.exception("Resend request failed while sending a password reset email")
+        raise
+
+    logger.info("Password reset email accepted by Resend for recipient=%s", recipient)
+
+
+@router.post("/forgot-password", response_model=ForgotPasswordResponse)
+async def forgot_password(
+    payload: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+):
+    message = "If an account with that email exists, a password reset link has been sent."
+    result = await db.execute(select(User).where(User.email == str(payload.email)))
+    user = result.scalar_one_or_none()
+
+    if user is None:
+        return ForgotPasswordResponse(message=message)
+
+    await db.execute(
+        PasswordResetToken.__table__.update()
+        .where(PasswordResetToken.user_id == user.id, PasswordResetToken.used_at.is_(None))
+        .values(used_at=datetime.now(timezone.utc))
+    )
+    raw_token = secrets.token_urlsafe(32)
+    db.add(
+        PasswordResetToken(
+            user_id=user.id,
+            token_hash=_hash_reset_token(raw_token),
+            expires_at=datetime.now(timezone.utc)
+            + timedelta(minutes=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES),
+        )
+    )
+    await db.commit()
+
+    reset_url = f"{settings.FRONTEND_ORIGIN}/reset-password?token={quote(raw_token)}"
+    if settings.RESEND_API_KEY and settings.RESEND_FROM:
+        background_tasks.add_task(_send_reset_email, str(payload.email), reset_url)
+        return ForgotPasswordResponse(message=message)
+
+    if settings.ENVIRONMENT.lower() != "production":
+        return ForgotPasswordResponse(message=message, reset_url=reset_url)
+    return ForgotPasswordResponse(message=message)
+
+
+@router.post("/reset-password")
+async def reset_password(payload: ResetPasswordRequest, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(
+        select(PasswordResetToken).where(
+            PasswordResetToken.token_hash == _hash_reset_token(payload.token),
+            PasswordResetToken.used_at.is_(None),
+        )
+    )
+    reset_token = result.scalar_one_or_none()
+    now = datetime.now(timezone.utc)
+    if reset_token is None or reset_token.expires_at <= now:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This reset link is invalid or has expired")
+
+    user_result = await db.execute(select(User).where(User.id == reset_token.user_id))
+    user = user_result.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This reset link is invalid or has expired")
+
+    user.password_hash = hash_password(payload.password)
+    reset_token.used_at = now
+    await db.execute(
+        PasswordResetToken.__table__.update()
+        .where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.id != reset_token.id,
+            PasswordResetToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+    await db.commit()
+    return {"message": "Your password has been reset. You can now log in."}
 
 
 @router.post("/register", response_model=UserPublic, status_code=status.HTTP_201_CREATED)
