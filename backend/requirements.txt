@@ -1,7 +1,7 @@
 fastapi
 uvicorn
 sqlalchemy
-psycopg
+psycopg[binary]
 alembic
 pydantic-settings
 python-dotenv
@@ -12,7 +12,7 @@ python-multipart
 redis
 httpx
 pillow
-ruff
+
 pytest
 black
 cloudinary

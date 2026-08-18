@@ -1,0 +1,78 @@
+import { Listing } from "@/types";
+
+export const mockCategories = [
+  { id: "cat-1", name: "Electronics", slug: "electronics" },
+  { id: "cat-2", name: "Furniture", slug: "furniture" },
+  { id: "cat-3", name: "Clothing", slug: "clothing" },
+  { id: "cat-4", name: "Vehicles", slug: "vehicles" },
+];
+
+const img = (label: string) =>
+  `https://placehold.co/500x500/e8efe9/1f5f4a?text=${encodeURIComponent(label)}`;
+
+export const mockListings: Listing[] = [
+  {
+    id: "listing-1",
+    seller_id: "user-1",
+    title: "Corne V3 Custom Keyboard",
+    description: "Hand-built split mechanical keyboard, barely used, hot-swap switches.",
+    price: 4200,
+    condition: "brand_new",
+    category_id: "cat-1",
+    city: "Addis Ababa",
+    neighborhood: "Bole",
+    status: "active",
+    view_count: 34,
+    created_at: new Date().toISOString(),
+    cover_image_url: img("Keyboard"),
+    images: [{ id: "img-1", url: img("Keyboard"), public_id: "keyboard-1", order: 0 }],
+  },
+  {
+    id: "listing-2",
+    seller_id: "user-2",
+    title: "Aura Smart Display",
+    description: "Ambient info hub, works great, minor scuff on the stand.",
+    price: 6800,
+    condition: "lightly_used",
+    category_id: "cat-1",
+    city: "Addis Ababa",
+    neighborhood: "Kazanchis",
+    status: "active",
+    view_count: 21,
+    created_at: new Date().toISOString(),
+    cover_image_url: img("Smart+Display"),
+    images: [{ id: "img-2", url: img("Smart+Display"), public_id: "smart-display-2", order: 0 }],
+  },
+  {
+    id: "listing-3",
+    seller_id: "user-3",
+    title: "NuraTrue Pro Earbuds",
+    description: "Lossless wireless audio, includes original case and cable.",
+    price: 5400,
+    condition: "fair",
+    category_id: "cat-1",
+    city: "Addis Ababa",
+    neighborhood: "Piazza",
+    status: "active",
+    view_count: 15,
+    created_at: new Date().toISOString(),
+    cover_image_url: img("Earbuds"),
+    images: [{ id: "img-3", url: img("Earbuds"), public_id: "earbuds-3", order: 0 }],
+  },
+  {
+    id: "listing-4",
+    seller_id: "user-4",
+    title: "ReMarkable 2 Tablet",
+    description: "Digital paper tablet, screen protector applied since day one.",
+    price: 9200,
+    condition: "brand_new",
+    category_id: "cat-1",
+    city: "Addis Ababa",
+    neighborhood: "Sarbet",
+    status: "active",
+    view_count: 40,
+    created_at: new Date().toISOString(),
+    cover_image_url: img("Tablet"),
+    images: [{ id: "img-4", url: img("Tablet"), public_id: "tablet-4", order: 0 }],
+  },
+];
