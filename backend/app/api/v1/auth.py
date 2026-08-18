@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.deps import get_current_user
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import (
     JWTError,
@@ -122,24 +123,43 @@ async def oauth_login(provider: str):
     return RedirectResponse(url)
 
 
-@router.get("/oauth/{provider}/callback", response_model=LoginResponse)
-async def oauth_callback(provider: str, code: str | None = None, db: AsyncSession = Depends(get_db)):
-    if provider.lower() != "google":
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported OAuth provider")
+@router.get("/oauth/{provider}/callback")
+async def oauth_callback(provider: str, code: str | None = None, error: str | None = None, db: AsyncSession = Depends(get_db)):
+    """
+    Google lands the user's browser here via a full top-level redirect —
+    this can NEVER return JSON (the previous version did, which meant the
+    tokens landed on a bare API response page and never reached the
+    frontend's localStorage). Every exit path below must redirect back
+    into the Next.js app instead.
 
-    if not code:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing authorization code")
+    Tokens are handed off via query params to a dedicated frontend route
+    (FRONTEND_ORIGIN/oauth/callback) that reads them and stores them
+    client-side, then immediately scrubs them from the URL. Query-param
+    handoff is a known tradeoff (tokens transiently touch browser
+    history/referrers) — acceptable for an MVP, but worth hardening later
+    with a short-lived one-time exchange code if this ships past hackathon
+    stage.
+    """
+    login_page = f"{settings.FRONTEND_ORIGIN}/login"
+
+    if provider.lower() != "google":
+        return RedirectResponse(f"{login_page}?error=unsupported_provider")
+
+    if error or not code:
+        # User denied consent, or Google sent back an error — send them to
+        # login with a flag instead of a raw 400 JSON page.
+        return RedirectResponse(f"{login_page}?error=oauth_failed")
 
     try:
-       # Exchange the authorization code for tokens
+        # Exchange the authorization code for tokens
         token_resp = await oauth_service.exchange_google_code(code)
         access_token = token_resp.get("access_token")
         if not access_token:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Failed to fetch access token from provider")
+            return RedirectResponse(f"{login_page}?error=oauth_failed")
 
         profile = await oauth_service.fetch_google_userinfo(access_token)
-    except Exception as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"OAuth authentication failed: {str(e)}")
+    except Exception:
+        return RedirectResponse(f"{login_page}?error=oauth_failed")
 
     google_id = profile.get("sub")
     email = profile.get("email")
@@ -179,8 +199,8 @@ async def oauth_callback(provider: str, code: str | None = None, db: AsyncSessio
     await db.commit()
     await db.refresh(user)
 
-    return LoginResponse(
-        access_token=create_access_token(user.id),
-        refresh_token=create_refresh_token(user.id),
-        user=user,
+    access = create_access_token(user.id)
+    refresh = create_refresh_token(user.id)
+    return RedirectResponse(
+        f"{settings.FRONTEND_ORIGIN}/oauth/callback?access_token={access}&refresh_token={refresh}"
     )

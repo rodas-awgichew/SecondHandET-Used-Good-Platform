@@ -1,26 +1,41 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  /* Brand palette */
+  --color-primary: #308383;
+  --color-primary-foreground: #ffffff;
+  --color-primary-50: color-mix(in srgb, #308383 8%, white);
+  --color-primary-100: color-mix(in srgb, #308383 16%, white);
+  --color-primary-600: #276b6b;
+  --color-primary-700: #1f5555;
+
+  --color-secondary: #B07C7C;
+  --color-secondary-foreground: #ffffff;
+  --color-secondary-50: color-mix(in srgb, #B07C7C 10%, white);
+  --color-secondary-100: color-mix(in srgb, #B07C7C 18%, white);
+
+  --color-tertiary: #CDB462;
+  --color-tertiary-foreground: #2A2A28;
+  --color-tertiary-50: color-mix(in srgb, #CDB462 14%, white);
+  --color-tertiary-100: color-mix(in srgb, #CDB462 24%, white);
+
+  --color-neutral: #747877;
+  --color-neutral-50: color-mix(in srgb, #747877 6%, white);
+  --color-neutral-100: color-mix(in srgb, #747877 12%, white);
+  --color-neutral-200: color-mix(in srgb, #747877 22%, white);
+  --color-neutral-600: #5b5e5d;
+  --color-neutral-900: #232524;
+
+  --color-background: #F7F7F5;
+  --color-surface: #ffffff;
+  --color-border: color-mix(in srgb, #747877 22%, white);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  body {
+    background-color: var(--color-background);
+    color: var(--color-neutral-900);
   }
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
 }

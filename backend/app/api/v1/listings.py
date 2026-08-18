@@ -151,6 +151,45 @@ async def search_listings(
     return PaginatedListings(items=items, total=total, page=page, page_size=page_size)
 
 
+@router.get("/mine", response_model=list[ListingListItem])
+async def get_my_listings(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns the current user's own listings, including sold/flagged
+    ones — unlike GET /listings/ (search_listings above), which only
+    ever shows active listings and has no seller filter at all. This is
+    what the seller dashboard needs and previously had no way to get.
+
+    Registered before GET /{listing_id} on purpose: if it came after,
+    "/mine" would match the {listing_id} path param first and fail
+    UUID parsing with a 422 instead of ever reaching this handler.
+    """
+    stmt = (
+        select(Listing)
+        .where(Listing.seller_id == current_user.id)
+        .options(selectinload(Listing.images))
+        .order_by(Listing.created_at.desc())
+    )
+    listings = (await db.execute(stmt)).scalars().all()
+
+    return [
+        ListingListItem(
+            id=l.id,
+            title=l.title,
+            price=l.price,
+            condition=l.condition,
+            city=l.city,
+            status=l.status,
+            created_at=l.created_at,
+            cover_image_url=(
+                sorted(l.images, key=lambda img: img.order)[0].url if l.images else None
+            ),
+        )
+        for l in listings
+    ]
+
+
 async def _get_listing_detail(listing_id: uuid.UUID, db: AsyncSession) -> ListingDetail:
     stmt = (
         select(Listing)
