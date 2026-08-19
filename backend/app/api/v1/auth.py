@@ -297,7 +297,7 @@ async def oauth_callback(provider: str, code: str | None = None, error: str | No
         user = result.scalar_one_or_none()
 
     if user is None:
-        synthetic_phone = f"oauth-google-{google_id[:15]}"
+        synthetic_phone = f"g-{google_id[:15]}"
         user = User(
             name=profile.get("name") or email or "OAuth User",
             phone=synthetic_phone,
