@@ -26,10 +26,12 @@ const CONDITIONS: { id: Condition; label: string; desc: string }[] = [
 const LOCATIONS = ["Bole", "Kazanchis", "Piazza", "Sarbet", "CMC", "Megenagna", "4 Kilo"];
 
 interface UploadSlot {
+  id: string;
   previewUrl: string;
   status: "uploading" | "done" | "error";
   url?: string;
   public_id?: string;
+  error?: string;
 }
 
 interface UploadSignature {
@@ -46,6 +48,10 @@ interface UploadSignature {
 async function uploadToCloudinary(file: File): Promise<{ url: string; public_id: string }> {
   const sig = await api.get<UploadSignature>("/uploads/signature");
 
+  if (!sig.cloud_name || !sig.api_key || !sig.signature || !sig.timestamp || !sig.folder) {
+    throw new Error("Upload service is not configured correctly.");
+  }
+
   const formData = new FormData();
   formData.append("file", file);
   formData.append("api_key", sig.api_key);
@@ -58,13 +64,16 @@ async function uploadToCloudinary(file: File): Promise<{ url: string; public_id:
     body: formData,
   });
 
+  const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body?.error?.message ?? "Image upload failed");
+    throw new Error(body?.error?.message ?? `Image upload failed (${res.status})`);
   }
 
-  const data = await res.json();
-  return { url: data.secure_url as string, public_id: data.public_id as string };
+  if (!body.secure_url || !body.public_id) {
+    throw new Error("Cloudinary returned an incomplete upload response.");
+  }
+
+  return { url: body.secure_url as string, public_id: body.public_id as string };
 }
 
 export default function CreateListingPage() {
@@ -109,20 +118,24 @@ export default function CreateListingPage() {
 
     // Show local previews immediately, upload each in the background.
     const newSlots: UploadSlot[] = filesArray.map((file) => ({
+      id: crypto.randomUUID(),
       previewUrl: URL.createObjectURL(file),
       status: "uploading",
     }));
     setImages((prev) => [...prev, ...newSlots].slice(0, 5));
 
     filesArray.forEach(async (file, i) => {
-      const slotIndex = images.length + i;
+      const slotId = newSlots[i].id;
       try {
         const { url, public_id } = await uploadToCloudinary(file);
         setImages((prev) =>
-          prev.map((slot, idx) => (idx === slotIndex ? { ...slot, status: "done", url, public_id } : slot))
+          prev.map((slot) => (slot.id === slotId ? { ...slot, status: "done", url, public_id } : slot))
         );
-      } catch {
-        setImages((prev) => prev.map((slot, idx) => (idx === slotIndex ? { ...slot, status: "error" } : slot)));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Image upload failed.";
+        setImages((prev) =>
+          prev.map((slot) => (slot.id === slotId ? { ...slot, status: "error", error: message } : slot))
+        );
       }
     });
   };
@@ -196,7 +209,7 @@ export default function CreateListingPage() {
 
           <div className="grid grid-cols-3 sm:grid-cols-5 gap-3">
             {images.map((img, index) => (
-              <div key={index} className="relative aspect-square rounded-2xl overflow-hidden border border-neutral-200 group">
+              <div key={img.id} className="relative aspect-square rounded-2xl overflow-hidden border border-neutral-200 group">
                 <img src={img.previewUrl} alt={`Preview ${index}`} className="w-full h-full object-cover" />
                 {img.status === "uploading" && (
                   <div className="absolute inset-0 flex items-center justify-center bg-neutral-900/40">
@@ -206,7 +219,7 @@ export default function CreateListingPage() {
                 {img.status === "error" && (
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-red-900/60 text-white">
                     <AlertCircle size={16} />
-                    <span className="text-[9px] font-bold">Failed</span>
+                    <span className="px-1 text-center text-[9px] font-bold">{img.error ?? "Failed"}</span>
                   </div>
                 )}
                 <button
