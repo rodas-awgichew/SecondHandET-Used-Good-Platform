@@ -1,11 +1,12 @@
 """
 Seeds the fixed category list. Safe to re-run — skips any slug that already exists.
 
-Run with:  python -m scripts.seed_categories
-Or in Docker: docker compose exec api python -m scripts.seed_categories
+Run from backend with:  .venv\Scripts\python.exe -m app.scripts.seed_categories
+Or in Docker: docker compose run --rm api python -m app.scripts.seed_categories
 """
 
 import asyncio
+import sys
 
 from sqlalchemy import select
 
@@ -37,4 +38,6 @@ async def seed():
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     asyncio.run(seed())

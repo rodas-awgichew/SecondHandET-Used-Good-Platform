@@ -4,7 +4,7 @@ import { ListingSummary } from "@/types";
 import { conditionLabel, conditionBadgeClass, formatPrice } from "@/lib/format";
 
 export default function ListingCard({ listing }: { listing: ListingSummary }) {
-  const image = listing.cover_image_url ?? "https://placehold.co/400x400/e2e8f0/94a3b8?text=No+Image";
+  const imageUrl = listing.cover_image_url;
 
   return (
     <Link
@@ -12,7 +12,16 @@ export default function ListingCard({ listing }: { listing: ListingSummary }) {
       className="group block overflow-hidden rounded-2xl border border-neutral-100 bg-surface transition-shadow hover:shadow-md"
     >
       <div className="relative aspect-square w-full overflow-hidden bg-neutral-50">
-        <Image src={image} alt={listing.title} fill className="object-cover transition-transform duration-300 group-hover:scale-105" sizes="(max-width: 768px) 50vw, 25vw" />
+      
+
+
+<Image 
+  src={imageUrl} 
+  alt={listing.title} 
+  fill 
+  className="object-cover transition-transform duration-300 group-hover:scale-105" 
+  sizes="(max-width: 768px) 50vw, 25vw" 
+/>
         <span className={`absolute left-3 top-3 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${conditionBadgeClass(listing.condition)}`}>
           {conditionLabel(listing.condition)}
         </span>

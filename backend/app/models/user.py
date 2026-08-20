@@ -42,3 +42,6 @@ class User(Base, IDMixin, TimestampMixin):
     oauth_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     listings: Mapped[list["Listing"]] = relationship(back_populates="seller")
+    favorites: Mapped[list["Favorite"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
