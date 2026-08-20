@@ -60,3 +60,6 @@ class Listing(Base, IDMixin, TimestampMixin):
     images: Mapped[list["ListingImage"]] = relationship(
         back_populates="listing", cascade="all, delete-orphan"
     )
+    favorites: Mapped[list["Favorite"]] = relationship(
+        back_populates="listing", cascade="all, delete-orphan"
+    )
