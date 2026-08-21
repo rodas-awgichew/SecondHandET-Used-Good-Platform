@@ -141,6 +141,7 @@ export default function ListingDetailPage() {
               src={selectedImage}
               alt={listing.title}
               fill
+              sizes="(max-width: 1024px) 100vw, 58vw"
               className="object-cover transition-all duration-300"
               priority
               unoptimized
@@ -191,7 +192,7 @@ export default function ListingDetailPage() {
                       : "border-transparent opacity-70 hover:opacity-100"
                   }`}
                 >
-                  <Image src={url} alt={`Listing thumbnail ${idx + 1}`} fill className="object-cover" unoptimized />
+                  <Image src={url} alt={`Listing thumbnail ${idx + 1}`} fill sizes="80px" className="object-cover" unoptimized />
                 </button>
               ))}
             </div>
@@ -366,6 +367,7 @@ export default function ListingDetailPage() {
                     src={item.cover_image_url || "https://placehold.co/500x500/e8efe9/1f5f4a?text=Item"}
                     alt={item.title}
                     fill
+                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 30vw"
                     className="object-cover transition-transform duration-300 group-hover:scale-105"
                     unoptimized
                   />

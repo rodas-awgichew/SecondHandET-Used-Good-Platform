@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useMyListings, useUpdateListing, useDeleteListing } from "@/hooks/useListings";
+import { useMyListings, useUpdateListing, useDeleteListing, useRetryPayment } from "@/hooks/useListings";
 import { useMe } from "@/hooks/useAuth";
 import { 
   Plus, 
@@ -21,6 +21,7 @@ export default function MyListingsPage() {
   const { data: listings = [], isLoading: isLoadingListings } = useMyListings();
   const updateListing = useUpdateListing();
   const deleteListing = useDeleteListing();
+  const retryPayment = useRetryPayment();
 
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "sold">("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -35,6 +36,16 @@ export default function MyListingsPage() {
     if (!window.confirm("Delete this listing? This can't be undone.")) return;
     setPendingId(id);
     deleteListing.mutate(id, { onSettled: () => setPendingId(null) });
+  };
+
+  const handleRetryPayment = (id: string) => {
+    setPendingId(id);
+    retryPayment.mutate(id, {
+      onSuccess: (payment) => {
+        window.location.href = payment.checkout_url;
+      },
+      onSettled: () => setPendingId(null),
+    });
   };
 
   // Filter listings based on status tab & search query
@@ -163,6 +174,7 @@ export default function MyListingsPage() {
                           src={item.cover_image_url}
                           alt={item.title}
                           fill
+                          sizes="64px"
                           className="object-cover"
                         />
                       ) : (
@@ -173,13 +185,6 @@ export default function MyListingsPage() {
                     </div>
 
                     <div className="space-y-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className={`inline-block h-2 w-2 rounded-full ${item.status === "sold" ? "bg-neutral-600" : "bg-emerald-500"}`} />
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-600">
-                          {item.status}
-                        </span>
-                      </div>
-
                       <h3 className="text-sm font-bold text-neutral-900 truncate">
                         {item.title}
                       </h3>
@@ -187,12 +192,24 @@ export default function MyListingsPage() {
                       <p className="text-xs font-extrabold text-primary">
                         {item.price.toLocaleString()} ETB
                       </p>
+                      <p className={`text-[10px] font-bold uppercase tracking-wide ${item.payment_status === "paid" ? "text-emerald-600" : "text-amber-600"}`}>
+                        Payment: {item.payment_status ?? "pending"}
+                      </p>
                     </div>
                   </div>
 
                   {/* Quick Actions */}
                   <div className="flex items-center justify-end gap-2 border-t sm:border-t-0 pt-3 sm:pt-0 border-neutral-100">
-                    {item.status !== "sold" && (
+                    {item.payment_status !== "paid" && (
+                      <button
+                        onClick={() => handleRetryPayment(item.id)}
+                        disabled={isPending}
+                        className="inline-flex items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700 hover:bg-amber-100 transition-colors disabled:opacity-50"
+                      >
+                        {isPending && retryPayment.isPending ? "Starting…" : "Retry Payment"}
+                      </button>
+                    )}
+                    {item.status !== "sold" && item.payment_status === "paid" && (
                       <button
                         onClick={() => handleMarkAsSold(item.id)}
                         disabled={isPending}
@@ -204,13 +221,15 @@ export default function MyListingsPage() {
                       </button>
                     )}
 
-                    <Link
-                      href={`/listings/${item.id}`}
-                      className="p-2 rounded-xl border border-neutral-200 bg-surface text-neutral-600 hover:text-primary hover:border-neutral-300 transition-colors"
-                      title="View Public Listing"
-                    >
-                      <ExternalLink size={15} />
-                    </Link>
+                    {item.payment_status === "paid" && (
+                      <Link
+                        href={`/listings/${item.id}`}
+                        className="p-2 rounded-xl border border-neutral-200 bg-surface text-neutral-600 hover:text-primary hover:border-neutral-300 transition-colors"
+                        title="View Public Listing"
+                      >
+                        <ExternalLink size={15} />
+                      </Link>
+                    )}
 
                     <button
                       onClick={() => handleDeleteListing(item.id)}
