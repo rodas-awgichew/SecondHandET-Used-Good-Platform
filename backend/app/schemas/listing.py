@@ -5,7 +5,7 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.listing import Condition, ListingStatus
+from app.models.listing import Condition, ListingPaymentStatus, ListingStatus, ListingTier
 from app.schemas.category import CategoryPublic
 
 
@@ -52,6 +52,8 @@ class ListingCreate(BaseModel):
         description="Only meaningful when category is 'Other' — briefly describe what the item actually is.",
     )
     images: list[ListingImageInput] = Field(default_factory=list, max_length=10)
+    # Required
+    tier: ListingTier
 
 
 class ListingUpdate(BaseModel):
@@ -83,6 +85,8 @@ class ListingListItem(BaseModel):
     status: ListingStatus
     created_at: datetime
     cover_image_url: Optional[str] = None
+    # True only while featured_until is still in the future — computed by the endpoint, not stored directly, since "featured" is time-boxed.
+    is_featured: bool = False
 
 
 class ListingDetail(BaseModel):
@@ -102,6 +106,33 @@ class ListingDetail(BaseModel):
     category: CategoryPublic
     seller: SellerSummary
     images: list[ListingImagePublic]
+    is_featured: bool = False
+
+
+class MyListingItem(BaseModel):
+    """Used only on the seller's own dashboard — includes view_count, payment_status, and tier, and isn't filtered to active/paid-only"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    title: str
+    price: Decimal
+    condition: Condition
+    city: str
+    status: ListingStatus
+    tier: ListingTier
+    payment_status: ListingPaymentStatus
+    view_count: int
+    created_at: datetime
+    cover_image_url: Optional[str] = None
+    is_featured: bool = False
+
+
+class PaginatedMyListings(BaseModel):
+    items: list[MyListingItem]
+    total: int
+    page: int
+    page_size: int
 
 
 class PaginatedListings(BaseModel):
