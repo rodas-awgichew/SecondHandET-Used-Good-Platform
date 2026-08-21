@@ -14,14 +14,13 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 30
     ENVIRONMENT: str = "development"
-
     RESEND_API_KEY: str = ""
-    RESEND_FROM: str = ""
+    RESEND_FROM: str = "onboarding@resend.dev"
 
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
-    BACKEND_ORIGIN: str = "http://localhost:8000"
     GOOGLE_SCOPES: str = "openid email profile"
+
     # Cloudinary
     CLOUDINARY_CLOUD_NAME: str = ""
     CLOUDINARY_API_KEY: str = ""
@@ -30,13 +29,17 @@ class Settings(BaseSettings):
     # CORS
     FRONTEND_ORIGIN: str = "http://localhost:3000"
 
-    # Backend origin (used to construct OAuth redirect URIs)
-    BACKEND_ORIGIN: str = "http://localhost:8000"
+    BACKEND_PUBLIC_URL: str = "http://localhost:8000"
 
-    # OAuth (example: Google)
-    GOOGLE_CLIENT_ID: str = ""
-    GOOGLE_CLIENT_SECRET: str = ""
-    GOOGLE_SCOPES: str = "openid email profile"
+
+    # Chapa
+    CHAPA_SECRET_KEY: str = ""
+    CHAPA_BASE_URL: str = "https://api.chapa.co/v1"
+    CHAPA_WEBHOOK_SECRET: str = ""
+    LISTING_FEE_BASIC: str = "100"
+    LISTING_FEE_FEATURED: str = "250"
+    FEATURED_DURATION_DAYS: int = 14
 
 
 settings = Settings()
+
