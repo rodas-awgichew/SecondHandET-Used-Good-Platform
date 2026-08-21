@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { ListingDetail, ListingSummary, PaginatedListings } from "@/types";
+import { ListingDetail, ListingSummary, PaginatedListings, PaymentInitiateResponse } from "@/types";
 import { mockListings, mockCategories } from "@/lib/mocks/data";
 
 const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
@@ -74,11 +74,16 @@ export function useMyListings() {
           condition: l.condition,
           city: l.city,
           status: l.status,
+          payment_status: "paid",
+          tier: "basic",
+          view_count: l.view_count,
           created_at: l.created_at,
           cover_image_url: l.images[0]?.url ?? null,
         }));
       }
-      return api.get<ListingSummary[]>("/listings/mine");
+
+      const response = await api.get<{ items?: ListingSummary[] }>("/listings/mine");
+      return Array.isArray(response.items) ? response.items : [];
     },
   });
 }
@@ -123,5 +128,12 @@ export function useDeleteListing() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["listings"] });
     },
+  });
+}
+
+export function useRetryPayment() {
+  return useMutation({
+    mutationFn: (listingId: string) =>
+      api.post<PaymentInitiateResponse>(`/listings/${listingId}/retry-payment`),
   });
 }

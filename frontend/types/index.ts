@@ -1,5 +1,7 @@
 export type Condition = "brand_new" | "lightly_used" | "fair";
 export type ListingStatus = "active" | "sold" | "flagged";
+export type ListingTier = "basic" | "featured";
+export type ListingPaymentStatus = "pending" | "paid" | "failed";
 
 export interface ListingImage {
   id: string;
@@ -42,6 +44,9 @@ export interface ListingSummary {
   condition: Condition;
   city: string;
   status: ListingStatus;
+  tier?: ListingTier;
+  payment_status?: ListingPaymentStatus;
+  view_count?: number;
   created_at: string;
   cover_image_url: string | null;
 }
@@ -82,4 +87,18 @@ export interface User {
   city: string | null;
   is_verified: boolean;
   avg_rating: number | null;
+}
+
+export interface PaymentInitiateResponse {
+  listing_id: string;
+  tx_ref: string;
+  checkout_url: string;
+  amount: number;
+  tier: ListingTier;
+}
+
+export interface VerifyPaymentResponse {
+  status: "pending" | "success" | "failed";
+  listing_id: string | null;
+  tx_ref: string;
 }
