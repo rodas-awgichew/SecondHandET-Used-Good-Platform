@@ -78,7 +78,8 @@ async def _get_owned_listing(listing_id: uuid.UUID, current_user: User, db: Asyn
 async def _initiate_listing_payment(
     listing: Listing, tier: ListingTier, current_user: User, db: AsyncSession
 ) -> PaymentInitiateResponse:
-    """Shared by create_listing and retry_payment — creates a Payment row and calls Chapa. Kept as one function so both entry points can never
+    """Shared by create_listing and retry_payment — creates a Payment row
+    and calls Chapa. Kept as one function so both entry points can never
     diverge in amount lookup, tx_ref generation, or error handling."""
     tx_ref = _generate_tx_ref()
     amount = TIER_FEES[tier]
@@ -107,7 +108,9 @@ async def _initiate_listing_payment(
             description=f"Listing fee for: {listing.title}"[:100],
         )
     except ChapaError as e:
-        # The listing and Payment row both still exist (payment_status stays 'pending') 
+        # The listing and Payment row both still exist (payment_status
+        # stays 'pending') — the seller can retry via
+        # POST /listings/{id}/retry-payment rather than losing everything
         # they already filled in because Chapa's API had a bad moment.
         payment.status = PaymentStatus.failed
         await db.commit()
@@ -127,7 +130,13 @@ async def create_listing(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    #Creates the listing row immediately (payment_status='pending', not yet visible in search) and returns a Chapa checkout_url in the same response 
+    """
+    Creates the listing row immediately (payment_status='pending', not yet
+    visible in search) and returns a Chapa checkout_url in the same
+    response — the frontend must redirect the browser there right away.
+    The listing only becomes visible once payment is confirmed, via either
+    the webhook or the return-page's call to /payments/verify.
+    """
     category = await db.get(Category, payload.category_id)
     if category is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Category does not exist")
@@ -191,11 +200,21 @@ async def search_listings(
     page_size: int = Query(default=20, ge=1, le=50),
     db: AsyncSession = Depends(get_db),
 ):
-    # Only active AND paid listings are publicly visible.
+    # Only active AND paid listings are publicly visible — an unpaid draft
+    # (payment still pending/failed) never shows up here, regardless of
+    # status, since it was never actually purchased.
     conditions = [
         Listing.status == ListingStatus.active,
         Listing.payment_status == ListingPaymentStatus.paid,
     ]
+
+    # A banned seller's listings disappear from search immediately, without
+    # needing to touch each listing individually — the ban itself is what
+    # takes effect, not a side effect an admin has to remember to also
+    # apply per-listing.
+    conditions.append(
+        Listing.seller_id.not_in(select(User.id).where(User.is_banned == True))  # noqa: E712
+    )
 
     if q:
         like_pattern = f"%{q}%"
@@ -222,7 +241,9 @@ async def search_listings(
         "price_desc": Listing.price.desc(),
     }
 
-    # The featured advantage: currently-featured listings sort first, regardless of which sort the caller picked — pplies within each group (featured-first, then newest/price/etc).
+    # The featured advantage: currently-featured listings sort first,
+    # regardless of which sort the caller picked — then the chosen sort
+    # applies within each group (featured-first, then newest/price/etc).
     now = datetime.now(timezone.utc)
     is_currently_featured_expr = and_(
         Listing.tier == ListingTier.featured,
@@ -288,7 +309,9 @@ async def my_listings(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """The seller's own dashboard — every listing they own, in any status AND any payment_status (including unpaid drafts"""
+    """The seller's own dashboard — every listing they own, in any status
+    AND any payment_status (including unpaid drafts awaiting/failed on
+    payment), not just what's currently active/paid and visible to buyers."""
     conditions = [Listing.seller_id == current_user.id]
     if status_filter:
         conditions.append(Listing.status == status_filter)
