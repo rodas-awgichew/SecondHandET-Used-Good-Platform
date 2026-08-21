@@ -1,16 +1,26 @@
 import uuid
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.v1.deps import get_current_user
+from app.core.config import settings
 from app.core.database import get_db
 from app.models.category import Category
-from app.models.listing import Condition, Listing, ListingStatus
+from app.models.listing import (
+    Condition,
+    Listing,
+    ListingPaymentStatus,
+    ListingStatus,
+    ListingTier,
+)
 from app.models.listing_image import ListingImage
+from app.models.payment import Payment, PaymentStatus
 from app.models.user import User
 from app.schemas.listing import (
     ListingCreate,
@@ -19,16 +29,37 @@ from app.schemas.listing import (
     ListingImagePublic,
     ListingListItem,
     ListingUpdate,
+    MyListingItem,
     PaginatedListings,
+    PaginatedMyListings,
 )
+from app.schemas.payment import PaymentInitiateResponse
+from app.services.chapa_service import ChapaError, initialize_transaction
 from app.services.cloudinary_service import delete_asset
 
 router = APIRouter()
 
+TIER_FEES = {
+    ListingTier.basic: Decimal(settings.LISTING_FEE_BASIC),
+    ListingTier.featured: Decimal(settings.LISTING_FEE_FEATURED),
+}
+
+
+def _generate_tx_ref() -> str:
+    return f"SHET-{uuid.uuid4().hex}"
+
+
+def _is_currently_featured(listing: Listing) -> bool:
+    return (
+        listing.tier == ListingTier.featured
+        and listing.featured_until is not None
+        and listing.featured_until > datetime.now(timezone.utc)
+    )
+
 
 async def _get_owned_listing(listing_id: uuid.UUID, current_user: User, db: AsyncSession) -> Listing:
-    """Shared by PATCH and DELETE — fetches the listing and enforces
-    ownership in one place so the two routes can't drift out of sync."""
+    """Shared by PATCH, DELETE, and retry-payment — fetches the listing and
+    enforces ownership in one place so those routes can't drift out of sync."""
     result = await db.execute(select(Listing).where(Listing.id == listing_id))
     listing = result.scalar_one_or_none()
 
@@ -44,12 +75,59 @@ async def _get_owned_listing(listing_id: uuid.UUID, current_user: User, db: Asyn
     return listing
 
 
-@router.post("/", response_model=ListingDetail, status_code=status.HTTP_201_CREATED)
+async def _initiate_listing_payment(
+    listing: Listing, tier: ListingTier, current_user: User, db: AsyncSession
+) -> PaymentInitiateResponse:
+    """Shared by create_listing and retry_payment — creates a Payment row and calls Chapa. Kept as one function so both entry points can never
+    diverge in amount lookup, tx_ref generation, or error handling."""
+    tx_ref = _generate_tx_ref()
+    amount = TIER_FEES[tier]
+
+    payment = Payment(
+        listing_id=listing.id,
+        user_id=current_user.id,
+        tx_ref=tx_ref,
+        tier=tier,
+        amount=amount,
+        currency="ETB",
+        status=PaymentStatus.pending,
+    )
+    db.add(payment)
+    await db.commit()
+
+    try:
+        checkout_url = await initialize_transaction(
+            tx_ref=tx_ref,
+            amount=amount,
+            email=current_user.email or "no-reply@secondhandet.example",
+            first_name=current_user.name.split(" ")[0],
+            last_name=(current_user.name.split(" ", 1)[1] if " " in current_user.name else "Seller"),
+            phone_number=current_user.phone,
+            title=f"SecondHand ET — {tier.value} listing fee",
+            description=f"Listing fee for: {listing.title}"[:100],
+        )
+    except ChapaError as e:
+        # The listing and Payment row both still exist (payment_status stays 'pending') 
+        # they already filled in because Chapa's API had a bad moment.
+        payment.status = PaymentStatus.failed
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Could not start payment: {e}",
+        )
+
+    return PaymentInitiateResponse(
+        listing_id=listing.id, tx_ref=tx_ref, checkout_url=checkout_url, amount=amount, tier=tier
+    )
+
+
+@router.post("/", response_model=PaymentInitiateResponse, status_code=status.HTTP_201_CREATED)
 async def create_listing(
     payload: ListingCreate,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    #Creates the listing row immediately (payment_status='pending', not yet visible in search) and returns a Chapa checkout_url in the same response 
     category = await db.get(Category, payload.category_id)
     if category is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Category does not exist")
@@ -64,9 +142,11 @@ async def create_listing(
         city=payload.city,
         neighborhood=payload.neighborhood,
         category_note=payload.category_note,
+        tier=payload.tier,
+        payment_status=ListingPaymentStatus.pending,
     )
     db.add(listing)
-    await db.flush()  # assigns listing.id without committing yet, so we can attach images in the same transaction
+    await db.flush()  # assigns listing.id without committing yet, so images attach in the same transaction
 
     for i, image in enumerate(payload.images):
         db.add(
@@ -76,8 +156,26 @@ async def create_listing(
         )
 
     await db.commit()
+    await db.refresh(listing)
 
-    return await _get_listing_detail(listing.id, db)
+    return await _initiate_listing_payment(listing, payload.tier, current_user, db)
+
+
+@router.post("/{listing_id}/retry-payment", response_model=PaymentInitiateResponse)
+async def retry_payment(
+    listing_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """For when the initial Chapa call failed (network hiccup, Chapa
+    outage) — re-initiates payment for an existing unpaid listing rather
+    than forcing the seller to redo the entire listing form."""
+    listing = await _get_owned_listing(listing_id, current_user, db)
+
+    if listing.payment_status == ListingPaymentStatus.paid:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This listing is already paid for")
+
+    return await _initiate_listing_payment(listing, listing.tier, current_user, db)
 
 
 @router.get("/", response_model=PaginatedListings)
@@ -93,9 +191,11 @@ async def search_listings(
     page_size: int = Query(default=20, ge=1, le=50),
     db: AsyncSession = Depends(get_db),
 ):
-    # Only ever show active listings on the public search/browse endpoint —
-    # sold and flagged listings shouldn't clutter buyer search results.
-    conditions = [Listing.status == ListingStatus.active]
+    # Only active AND paid listings are publicly visible.
+    conditions = [
+        Listing.status == ListingStatus.active,
+        Listing.payment_status == ListingPaymentStatus.paid,
+    ]
 
     if q:
         like_pattern = f"%{q}%"
@@ -122,11 +222,19 @@ async def search_listings(
         "price_desc": Listing.price.desc(),
     }
 
+    # The featured advantage: currently-featured listings sort first, regardless of which sort the caller picked — pplies within each group (featured-first, then newest/price/etc).
+    now = datetime.now(timezone.utc)
+    is_currently_featured_expr = and_(
+        Listing.tier == ListingTier.featured,
+        Listing.featured_until.isnot(None),
+        Listing.featured_until > now,
+    )
+
     stmt = (
         select(Listing)
         .where(*conditions)
         .options(selectinload(Listing.images))
-        .order_by(sort_map[sort])
+        .order_by(is_currently_featured_expr.desc(), sort_map[sort])
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
@@ -144,50 +252,12 @@ async def search_listings(
             cover_image_url=(
                 sorted(l.images, key=lambda img: img.order)[0].url if l.images else None
             ),
+            is_featured=_is_currently_featured(l),
         )
         for l in listings
     ]
 
     return PaginatedListings(items=items, total=total, page=page, page_size=page_size)
-
-
-@router.get("/mine", response_model=list[ListingListItem])
-async def get_my_listings(
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Returns the current user's own listings, including sold/flagged
-    ones — unlike GET /listings/ (search_listings above), which only
-    ever shows active listings and has no seller filter at all. This is
-    what the seller dashboard needs and previously had no way to get.
-
-    Registered before GET /{listing_id} on purpose: if it came after,
-    "/mine" would match the {listing_id} path param first and fail
-    UUID parsing with a 422 instead of ever reaching this handler.
-    """
-    stmt = (
-        select(Listing)
-        .where(Listing.seller_id == current_user.id)
-        .options(selectinload(Listing.images))
-        .order_by(Listing.created_at.desc())
-    )
-    listings = (await db.execute(stmt)).scalars().all()
-
-    return [
-        ListingListItem(
-            id=l.id,
-            title=l.title,
-            price=l.price,
-            condition=l.condition,
-            city=l.city,
-            status=l.status,
-            created_at=l.created_at,
-            cover_image_url=(
-                sorted(l.images, key=lambda img: img.order)[0].url if l.images else None
-            ),
-        )
-        for l in listings
-    ]
 
 
 async def _get_listing_detail(listing_id: uuid.UUID, db: AsyncSession) -> ListingDetail:
@@ -205,17 +275,72 @@ async def _get_listing_detail(listing_id: uuid.UUID, db: AsyncSession) -> Listin
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found")
 
     listing.images.sort(key=lambda img: img.order)
-    return ListingDetail.model_validate(listing)
+    detail = ListingDetail.model_validate(listing)
+    detail.is_featured = _is_currently_featured(listing)
+    return detail
+
+
+@router.get("/mine", response_model=PaginatedMyListings)
+async def my_listings(
+    status_filter: Optional[ListingStatus] = Query(default=None, alias="status"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=50),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The seller's own dashboard — every listing they own, in any status AND any payment_status (including unpaid drafts"""
+    conditions = [Listing.seller_id == current_user.id]
+    if status_filter:
+        conditions.append(Listing.status == status_filter)
+
+    count_stmt = select(func.count()).select_from(Listing).where(*conditions)
+    total = (await db.execute(count_stmt)).scalar_one()
+
+    stmt = (
+        select(Listing)
+        .where(*conditions)
+        .options(selectinload(Listing.images))
+        .order_by(Listing.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    listings = (await db.execute(stmt)).scalars().all()
+
+    items = [
+        MyListingItem(
+            id=l.id,
+            title=l.title,
+            price=l.price,
+            condition=l.condition,
+            city=l.city,
+            status=l.status,
+            tier=l.tier,
+            payment_status=l.payment_status,
+            view_count=l.view_count,
+            created_at=l.created_at,
+            cover_image_url=(
+                sorted(l.images, key=lambda img: img.order)[0].url if l.images else None
+            ),
+            is_featured=_is_currently_featured(l),
+        )
+        for l in listings
+    ]
+
+    return PaginatedMyListings(items=items, total=total, page=page, page_size=page_size)
 
 
 @router.get("/{listing_id}", response_model=ListingDetail)
 async def get_listing(listing_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+    listing = await db.get(Listing, listing_id)
+    if listing is None or listing.payment_status != ListingPaymentStatus.paid:
+        # Unpaid listings are invisible even to a direct ID lookup — the
+        # owner manages them via /listings/me and /retry-payment instead,
+        # not this public detail endpoint.
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found")
+
     # Naive view-count increment — no dedup yet (that's the stretch item
     # noted in the docs: IP-hash-based dedup to stop refresh-spam inflating
     # counts). Fine for MVP; flagged here so it's not mistaken for the real thing.
-    listing = await db.get(Listing, listing_id)
-    if listing is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found")
     listing.view_count += 1
     await db.commit()
 
