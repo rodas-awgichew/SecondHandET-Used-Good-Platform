@@ -1,13 +1,11 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from slowapi.util import get_remote_address
 
-from app.api.v1 import auth, categories, favorites, listings, ratings, reports, uploads, users
+from app.api.v1 import auth, categories, favorites, listings, payments, ratings, reports, uploads, users
 from app.core.config import settings
-
-limiter = Limiter(key_func=get_remote_address)
+from app.core.rate_limit import limiter
 
 app = FastAPI(title="SecondHand ET API", version="0.1.0")
 app.state.limiter = limiter
@@ -35,3 +33,4 @@ app.include_router(listings.router, prefix="/api/v1/listings", tags=["listings"]
 app.include_router(ratings.router, prefix="/api/v1/ratings", tags=["ratings"])
 app.include_router(reports.router, prefix="/api/v1/reports", tags=["reports"])
 app.include_router(uploads.router, prefix="/api/v1/uploads", tags=["uploads"])
+app.include_router(payments.router, prefix="/api/v1/payments", tags=["payments"])
