@@ -1,8 +1,9 @@
 import enum
 import uuid
+from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import ForeignKey, Index, Integer, Numeric, String, Text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, Numeric, String, Text
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -21,6 +22,17 @@ class ListingStatus(str, enum.Enum):
     active = "active"
     sold = "sold"
     flagged = "flagged"
+
+
+class ListingTier(str, enum.Enum):
+    basic = "basic"
+    featured = "featured"
+
+
+class ListingPaymentStatus(str, enum.Enum):
+    pending = "pending"
+    paid = "paid"
+    failed = "failed"
 
 
 class Listing(Base, IDMixin, TimestampMixin):
@@ -54,6 +66,18 @@ class Listing(Base, IDMixin, TimestampMixin):
         SAEnum(ListingStatus, name="listing_status_enum"), default=ListingStatus.active
     )
     view_count: Mapped[int] = mapped_column(Integer, default=0)
+
+    # Chosen (and paid for) at creation — no free tier.
+    tier: Mapped[ListingTier] = mapped_column(SAEnum(ListingTier, name="listing_tier_enum"))
+
+    # A listing only appears in public search once this is 'paid' 
+    payment_status: Mapped[ListingPaymentStatus] = mapped_column(
+        SAEnum(ListingPaymentStatus, name="listing_payment_status_enum"),
+        default=ListingPaymentStatus.pending,
+    )
+    featured_until: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     seller: Mapped["User"] = relationship(back_populates="listings")
     category: Mapped["Category"] = relationship(back_populates="listings")
