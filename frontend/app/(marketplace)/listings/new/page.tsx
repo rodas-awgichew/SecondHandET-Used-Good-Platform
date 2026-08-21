@@ -3,12 +3,11 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useCategories } from "@/hooks/useCategories";
 import { useMe } from "@/hooks/useAuth";
-import { Condition } from "@/types";
+import { Condition, ListingTier, PaymentInitiateResponse } from "@/types";
 import { 
   ArrowLeft, 
   UploadCloud, 
@@ -77,7 +76,6 @@ async function uploadToCloudinary(file: File): Promise<{ url: string; public_id:
 }
 
 export default function CreateListingPage() {
-  const router = useRouter();
   const { data: me, isLoading: isLoadingMe } = useMe();
   const { data: categories = [] } = useCategories();
 
@@ -90,6 +88,7 @@ export default function CreateListingPage() {
   const [neighborhood, setNeighborhood] = useState("Bole");
   const [description, setDescription] = useState("");
   const [categoryNote, setCategoryNote] = useState("");
+  const [tier, setTier] = useState<ListingTier>("basic");
 
   const selectedCategory = categories.find((c) => c.id === categoryId);
   const isOtherCategory = selectedCategory?.slug === "other" || selectedCategory?.name?.toLowerCase() === "other";
@@ -105,9 +104,10 @@ export default function CreateListingPage() {
       neighborhood: string;
       category_note: string | null;
       images: { url: string; public_id: string }[];
-    }) => api.post<{ id: string }>("/listings/", payload),
-    onSuccess: (listing) => {
-      router.push(`/listings/${listing.id}`);
+      tier: ListingTier;
+    }) => api.post<PaymentInitiateResponse>("/listings/", payload),
+    onSuccess: (payment) => {
+      window.location.href = payment.checkout_url;
     },
   });
 
@@ -161,6 +161,7 @@ export default function CreateListingPage() {
       neighborhood,
       category_note: isOtherCategory && categoryNote ? categoryNote : null,
       images: uploadedImages.map(({ url, public_id }) => ({ url, public_id })),
+      tier,
     });
   };
 
@@ -365,6 +366,33 @@ export default function CreateListingPage() {
               onChange={(e) => setDescription(e.target.value)}
               className="w-full rounded-2xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-xs font-medium text-neutral-900 focus:outline-none focus:border-primary"
             />
+          </div>
+        </div>
+
+        {/* Section 3: Listing plan */}
+        <div className="rounded-[2rem] border border-neutral-100 bg-surface p-6 shadow-sm space-y-4">
+          <div>
+            <h2 className="text-sm font-bold text-neutral-900">Choose a listing plan</h2>
+            <p className="text-xs text-neutral-600">Payment is required before your item appears in the marketplace.</p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {([
+              { id: "basic" as const, name: "Basic", price: "100 ETB", detail: "Standard marketplace listing" },
+              { id: "featured" as const, name: "Featured", price: "250 ETB", detail: "Featured placement for 14 days" },
+            ]).map((plan) => (
+              <button
+                type="button"
+                key={plan.id}
+                onClick={() => setTier(plan.id)}
+                className={`rounded-2xl border p-4 text-left transition-all ${tier === plan.id ? "border-primary bg-primary-50/50 ring-1 ring-primary" : "border-neutral-200 hover:border-neutral-300"}`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-bold text-neutral-900">{plan.name}</span>
+                  <span className="text-sm font-black text-primary">{plan.price}</span>
+                </div>
+                <p className="mt-1 text-xs font-medium text-neutral-600">{plan.detail}</p>
+              </button>
+            ))}
           </div>
         </div>
 
