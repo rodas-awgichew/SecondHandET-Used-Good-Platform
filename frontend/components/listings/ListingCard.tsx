@@ -4,7 +4,7 @@ import { ListingSummary } from "@/types";
 import { conditionLabel, conditionBadgeClass, formatPrice } from "@/lib/format";
 
 export default function ListingCard({ listing }: { listing: ListingSummary }) {
-  const imageUrl = listing.cover_image_url;
+  const imageUrl = listing.cover_image_url || "https://placehold.co/500x500/e8efe9/1f5f4a?text=Item";
 
   return (
     <Link
