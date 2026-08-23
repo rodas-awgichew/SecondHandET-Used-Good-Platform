@@ -13,19 +13,33 @@ import {
   Trash2,
   PackageCheck,
   AlertCircle,
-  ArrowLeft
+  ArrowLeft,
+  Star,
+  CreditCard,
+  Clock,
+  Pencil
 } from "lucide-react";
+
+const PAYMENT_BADGE: Record<string, { label: string; className: string }> = {
+  paid: { label: "Live", className: "bg-emerald-50 text-emerald-700 border-emerald-100" },
+  pending: { label: "Payment Pending", className: "bg-amber-50 text-amber-700 border-amber-100" },
+  failed: { label: "Payment Failed", className: "bg-red-50 text-red-700 border-red-100" },
+};
 
 export default function MyListingsPage() {
   const { data: me, isLoading: isLoadingMe } = useMe();
-  const { data: listings = [], isLoading: isLoadingListings } = useMyListings();
+  const { data: myListingsData, isLoading: isLoadingListings } = useMyListings();
+  const listings = myListingsData?.items ?? [];
   const updateListing = useUpdateListing();
   const deleteListing = useDeleteListing();
   const retryPayment = useRetryPayment();
 
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "sold">("all");
   const [searchQuery, setSearchQuery] = useState("");
+  // Tracks which single row has a mutation in flight, so only that row's
+  // buttons disable rather than the whole list.
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [retryErrorId, setRetryErrorId] = useState<string | null>(null);
 
   const handleMarkAsSold = (id: string) => {
     setPendingId(id);
@@ -40,10 +54,13 @@ export default function MyListingsPage() {
 
   const handleRetryPayment = (id: string) => {
     setPendingId(id);
+    setRetryErrorId(null);
     retryPayment.mutate(id, {
-      onSuccess: (payment) => {
-        window.location.href = payment.checkout_url;
+      onSuccess: (data) => {
+        // Full-page navigation — Chapa's checkout is a different origin.
+        window.location.href = data.checkout_url;
       },
+      onError: () => setRetryErrorId(id),
       onSettled: () => setPendingId(null),
     });
   };
@@ -161,6 +178,8 @@ export default function MyListingsPage() {
           <div className="divide-y divide-neutral-100">
             {filteredListings.map((item) => {
               const isPending = pendingId === item.id;
+              const paymentBadge = PAYMENT_BADGE[item.payment_status];
+              const isLive = item.payment_status === "paid";
               return (
                 <div
                   key={item.id}
@@ -174,7 +193,6 @@ export default function MyListingsPage() {
                           src={item.cover_image_url}
                           alt={item.title}
                           fill
-                          sizes="64px"
                           className="object-cover"
                         />
                       ) : (
@@ -185,6 +203,22 @@ export default function MyListingsPage() {
                     </div>
 
                     <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${paymentBadge.className}`}>
+                          {paymentBadge.label}
+                        </span>
+                        {isLive && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-600">
+                            {item.status}
+                          </span>
+                        )}
+                        {item.is_featured && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-600">
+                            <Star size={10} className="fill-amber-400 text-amber-400" /> Featured
+                          </span>
+                        )}
+                      </div>
+
                       <h3 className="text-sm font-bold text-neutral-900 truncate">
                         {item.title}
                       </h3>
@@ -192,24 +226,37 @@ export default function MyListingsPage() {
                       <p className="text-xs font-extrabold text-primary">
                         {item.price.toLocaleString()} ETB
                       </p>
-                      <p className={`text-[10px] font-bold uppercase tracking-wide ${item.payment_status === "paid" ? "text-emerald-600" : "text-amber-600"}`}>
-                        Payment: {item.payment_status ?? "pending"}
-                      </p>
+
+                      {retryErrorId === item.id && retryPayment.isError && (
+                        <p className="text-[11px] font-semibold text-red-600">
+                          {(retryPayment.error as Error).message || "Couldn't start payment — try again."}
+                        </p>
+                      )}
                     </div>
                   </div>
 
                   {/* Quick Actions */}
                   <div className="flex items-center justify-end gap-2 border-t sm:border-t-0 pt-3 sm:pt-0 border-neutral-100">
-                    {item.payment_status !== "paid" && (
+                    <Link
+                      href={`/listings/${item.id}/edit/`}
+                      className="p-2 rounded-xl border border-neutral-200 bg-surface text-neutral-600 hover:text-primary hover:border-neutral-300 transition-colors"
+                      title="Edit Listing"
+                    >
+                      <Pencil size={15} />
+                    </Link>
+                    {(item.payment_status === "pending" || item.payment_status === "failed") && (
                       <button
                         onClick={() => handleRetryPayment(item.id)}
                         disabled={isPending}
-                        className="inline-flex items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700 hover:bg-amber-100 transition-colors disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-xl border border-primary bg-primary-50 px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary-100 transition-colors disabled:opacity-50"
+                        title="Complete Payment"
                       >
-                        {isPending && retryPayment.isPending ? "Starting…" : "Retry Payment"}
+                        <CreditCard size={14} />
+                        <span>{isPending ? "Redirecting…" : "Complete Payment"}</span>
                       </button>
                     )}
-                    {item.status !== "sold" && item.payment_status === "paid" && (
+
+                    {isLive && item.status !== "sold" && (
                       <button
                         onClick={() => handleMarkAsSold(item.id)}
                         disabled={isPending}
@@ -221,7 +268,7 @@ export default function MyListingsPage() {
                       </button>
                     )}
 
-                    {item.payment_status === "paid" && (
+                    {isLive ? (
                       <Link
                         href={`/listings/${item.id}`}
                         className="p-2 rounded-xl border border-neutral-200 bg-surface text-neutral-600 hover:text-primary hover:border-neutral-300 transition-colors"
@@ -229,6 +276,13 @@ export default function MyListingsPage() {
                       >
                         <ExternalLink size={15} />
                       </Link>
+                    ) : (
+                      <span
+                        className="p-2 rounded-xl border border-neutral-100 text-neutral-300 cursor-not-allowed"
+                        title="Not visible until payment is confirmed"
+                      >
+                        <Clock size={15} />
+                      </span>
                     )}
 
                     <button

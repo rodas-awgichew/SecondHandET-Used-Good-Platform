@@ -46,6 +46,7 @@ class ListingCreate(BaseModel):
     category_id: uuid.UUID
     city: str = Field(min_length=2, max_length=120)
     neighborhood: Optional[str] = Field(default=None, max_length=120)
+    address: Optional[str] = Field(default=None, max_length=250)
     category_note: Optional[str] = Field(
         default=None,
         max_length=200,
@@ -67,6 +68,7 @@ class ListingUpdate(BaseModel):
     category_id: Optional[uuid.UUID] = None
     city: Optional[str] = Field(default=None, min_length=2, max_length=120)
     neighborhood: Optional[str] = Field(default=None, max_length=120)
+    address: Optional[str] = Field(default=None, max_length=250)
     category_note: Optional[str] = Field(default=None, max_length=200)
     status: Optional[ListingStatus] = None
 
@@ -99,6 +101,7 @@ class ListingDetail(BaseModel):
     condition: Condition
     city: str
     neighborhood: Optional[str]
+    address: Optional[str]
     category_note: Optional[str]
     status: ListingStatus
     view_count: int

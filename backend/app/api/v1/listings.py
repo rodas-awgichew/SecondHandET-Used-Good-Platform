@@ -8,7 +8,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.v1.deps import get_current_user
+from app.api.v1.deps import get_current_user, get_optional_current_user
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.category import Category
@@ -150,6 +150,7 @@ async def create_listing(
         category_id=payload.category_id,
         city=payload.city,
         neighborhood=payload.neighborhood,
+        address=payload.address,
         category_note=payload.category_note,
         tier=payload.tier,
         payment_status=ListingPaymentStatus.pending,
@@ -353,19 +354,27 @@ async def my_listings(
 
 
 @router.get("/{listing_id}", response_model=ListingDetail)
-async def get_listing(listing_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+async def get_listing(
+    listing_id: uuid.UUID,
+    current_user: User | None = Depends(get_optional_current_user),
+    db: AsyncSession = Depends(get_db),
+):
     listing = await db.get(Listing, listing_id)
-    if listing is None or listing.payment_status != ListingPaymentStatus.paid:
+    if (
+        listing is None
+        or listing.payment_status != ListingPaymentStatus.paid
+        or listing.status != ListingStatus.active
+    ):
         # Unpaid listings are invisible even to a direct ID lookup — the
         # owner manages them via /listings/me and /retry-payment instead,
         # not this public detail endpoint.
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found")
 
-    # Naive view-count increment — no dedup yet (that's the stretch item
-    # noted in the docs: IP-hash-based dedup to stop refresh-spam inflating
-    # counts). Fine for MVP; flagged here so it's not mistaken for the real thing.
-    listing.view_count += 1
-    await db.commit()
+    # A seller reviewing their own item must not inflate its public view
+    # count. Anonymous and other signed-in visitors still count as views.
+    if current_user is None or current_user.id != listing.seller_id:
+        listing.view_count += 1
+        await db.commit()
 
     return await _get_listing_detail(listing_id, db)
 
@@ -380,6 +389,12 @@ async def update_listing(
     listing = await _get_owned_listing(listing_id, current_user, db)
 
     updates = payload.model_dump(exclude_unset=True)  # only fields the client actually sent
+
+    # Sellers can mark their own active item sold, but only an admin can
+    # flag or restore a moderation-hidden listing.
+    if "status" in updates:
+        if updates["status"] == ListingStatus.flagged or listing.status == ListingStatus.flagged:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only an admin can change a flagged listing")
 
     if "category_id" in updates:
         category = await db.get(Category, updates["category_id"])

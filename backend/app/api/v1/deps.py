@@ -12,6 +12,8 @@ from app.models.user import User
 
 bearer_scheme = HTTPBearer()
 
+optional_bearer_scheme = HTTPBearer(auto_error=False)
+
 
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
@@ -68,3 +70,28 @@ async def get_current_admin(current_user: User = Depends(get_current_user)) -> U
             detail="This action requires admin privileges",
         )
     return current_user
+
+async def get_optional_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(optional_bearer_scheme),
+    db: AsyncSession = Depends(get_db),
+) -> User | None:
+    if credentials is None:
+        return None
+
+    try:
+        payload = decode_token(credentials.credentials)
+
+        if payload.get("type") != "access" or not payload.get("sub"):
+            return None
+
+        result = await db.execute(
+            select(User).where(User.id == uuid.UUID(payload["sub"]))
+        )
+        user = result.scalar_one_or_none()
+
+        if user is None or user.is_banned:
+            return None
+
+        return user
+    except (JWTError, ValueError):
+        return None

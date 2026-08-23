@@ -39,6 +39,18 @@ class SubmitIDVerification(BaseModel):
     national_id_photo_url: str
 
 
+class UserUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    email: Optional[EmailStr] = None
+    city: Optional[str] = Field(default=None, max_length=120)
+    avatar_url: Optional[str] = Field(default=None, max_length=500)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
 class UserPublic(BaseModel):
     """What we send back. No password_hash field exists here at all —
     it's not filtered out, it's structurally absent."""
@@ -53,6 +65,7 @@ class UserPublic(BaseModel):
     is_verified: bool
     id_verification_status: IDVerificationStatus
     avg_rating: Optional[float]
+    avatar_url: Optional[str] = None
     created_at: datetime
     oauth_provider: Optional[str] = None
     oauth_id: Optional[str] = None

@@ -1,6 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { ListingDetail, ListingSummary, PaginatedListings, PaymentInitiateResponse } from "@/types";
+import {
+  ListingDetail,
+  ListingSummary,
+  MyListingItem,
+  PaginatedListings,
+  PaginatedMyListings,
+  PaymentInitiateResponse,
+  ListingTier,
+} from "@/types";
 import { mockListings, mockCategories } from "@/lib/mocks/data";
 
 const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
@@ -38,6 +46,7 @@ function filterMockListings(filters: ListingFilters): PaginatedListings {
       status: l.status,
       created_at: l.created_at,
       cover_image_url: l.images[0]?.url ?? null,
+      is_featured: false,
     }));
 
   if (filters.sort === "price_asc") items.sort((a, b) => a.price - b.price);
@@ -55,6 +64,10 @@ export function useListings(filters: ListingFilters = {}) {
       const params = new URLSearchParams(
         Object.entries(filters).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])
       ).toString();
+      // Trailing slash matters — the backend only registers "/" under the
+      // /listings prefix, so a bare "/listings" 307-redirects (fetch follows
+      // it fine, but it's a wasted round trip and drops query params on some
+      // strict setups).
       return api.get<PaginatedListings>(`/listings/?${params}`);
     },
   });
@@ -63,27 +76,29 @@ export function useListings(filters: ListingFilters = {}) {
 export function useMyListings() {
   return useQuery({
     queryKey: ["listings", "mine"],
-    queryFn: async (): Promise<ListingSummary[]> => {
+    queryFn: async (): Promise<PaginatedMyListings> => {
       if (USE_MOCKS) {
-        // No concept of "current user" in mock mode — just return everything
-        // so the dashboard has something to render locally.
-        return mockListings.map((l): ListingSummary => ({
+        // No concept of "current user" (or payment/tier) in mock mode —
+        // just return everything as already-paid basic listings so the
+        // dashboard has something to render locally.
+        const items: MyListingItem[] = mockListings.map((l) => ({
           id: l.id,
           title: l.title,
           price: l.price,
           condition: l.condition,
           city: l.city,
           status: l.status,
-          payment_status: "paid",
           tier: "basic",
-          view_count: l.view_count,
+          payment_status: "paid",
+          view_count: l.view_count ?? 0,
           created_at: l.created_at,
           cover_image_url: l.images[0]?.url ?? null,
+          is_featured: false,
         }));
+        return { items, total: items.length, page: 1, page_size: items.length || 20 };
       }
-
-      const response = await api.get<{ items?: ListingSummary[] }>("/listings/mine");
-      return Array.isArray(response.items) ? response.items : [];
+      // Trailing slash for the same reason as /listings/ above.
+      return api.get<PaginatedMyListings>("/listings/mine");
     },
   });
 }
@@ -97,10 +112,12 @@ export function useListing(id: string) {
         const category = mockCategories.find((c) => c.id === mock.category_id) ?? mockCategories[0];
         return {
           ...mock,
+          address: "",
           category_note: null,
           images: mock.images.map((img) => ({ ...img, public_id: img.id })),
           category,
           seller: { id: mock.seller_id, name: "Mock Seller", phone: "+251900000000", is_verified: true, avg_rating: 4.5 },
+          is_featured: false,
         };
       }
       return api.get<ListingDetail>(`/listings/${id}`);
@@ -109,14 +126,53 @@ export function useListing(id: string) {
   });
 }
 
-// Covers "mark as sold/active" and other partial edits from the dashboard.
+export interface UpdateListingPayload {
+  title?: string;
+  description?: string;
+  price?: number;
+  condition?: string;
+  category_id?: string;
+  city?: string;
+  neighborhood?: string;
+  address?: string;
+  category_note?: string | null;
+  status?: string;
+}
+
+// Covers every field-level edit — marking sold, editing price/title/etc.
+// from the dashboard, or the full edit form.
 export function useUpdateListing() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...patch }: { id: string } & Partial<Pick<ListingDetail, "status" | "title" | "price">>) =>
+    mutationFn: ({ id, ...patch }: { id: string } & UpdateListingPayload) =>
       api.patch<ListingDetail>(`/listings/${id}`, patch),
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ["listings"] });
+      queryClient.invalidateQueries({ queryKey: ["listing", variables.id] });
+    },
+  });
+}
+
+// Appends photos to an EXISTING listing (separate from the ones sent at
+// creation time) — used by the edit form. Images still go to Cloudinary
+// client-side first; this just persists the resulting url/public_id.
+export function useAddListingImages(listingId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (images: { url: string; public_id: string }[]) =>
+      api.post(`/listings/${listingId}/images`, images),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["listing", listingId] });
+    },
+  });
+}
+
+export function useDeleteListingImage(listingId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (imageId: string) => api.delete(`/listings/${listingId}/images/${imageId}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["listing", listingId] });
     },
   });
 }
@@ -131,9 +187,41 @@ export function useDeleteListing() {
   });
 }
 
+export interface CreateListingPayload {
+  title: string;
+  description: string;
+  price: number;
+  condition: string;
+  category_id: string;
+  city: string;
+  neighborhood: string;
+  address?: string;
+  category_note: string | null;
+  images: { url: string; public_id: string }[];
+  tier: ListingTier;
+}
+
+// Does NOT return the listing — the backend creates it in a 'pending
+// payment' state (invisible everywhere, including to its own owner) and
+// returns a Chapa checkout_url instead. The caller must redirect the
+// whole browser there (window.location.href), not client-side route —
+// Chapa's hosted checkout is a different origin.
+export function useCreateListing() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateListingPayload) => api.post<PaymentInitiateResponse>("/listings/", payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["listings", "mine"] });
+    },
+  });
+}
+
+// For a listing stuck in payment_status 'pending' or 'failed' (Chapa
+// hiccup, user abandoned checkout, card declined) — re-initiates payment
+// for the SAME listing rather than making the seller redo the whole form.
 export function useRetryPayment() {
   return useMutation({
     mutationFn: (listingId: string) =>
-      api.post<PaymentInitiateResponse>(`/listings/${listingId}/retry-payment`),
+      api.post<PaymentInitiateResponse>(`/listings/${listingId}/retry-payment`, {}),
   });
 }

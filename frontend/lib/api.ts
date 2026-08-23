@@ -1,4 +1,5 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
+const REQUEST_TIMEOUT_MS = 20000;
 
 function getAccessToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -20,40 +21,67 @@ export function clearTokens() {
 async function refreshAccessToken(): Promise<boolean> {
   const refresh_token = getRefreshToken();
   if (!refresh_token) return false;
-  const res = await fetch(`${API_URL}/auth/refresh`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refresh_token }),
-  });
-  if (!res.ok) return false;
-  const data = await res.json();
-  setTokens(data.access_token, data.refresh_token);
-  return true;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${API_URL}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    setTokens(data.access_token, data.refresh_token);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 async function request<T>(path: string, options: RequestInit = {}, retry = true): Promise<T> {
   const token = getAccessToken();
-  const res = await fetch(`${API_URL}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
-    },
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
-  if (res.status === 401 && retry) {
-    if (await refreshAccessToken()) return request<T>(path, options, false);
-    clearTokens();
+  try {
+    const res = await fetch(`${API_URL}${path}`, {
+      ...options,
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...options.headers,
+      },
+    });
+    if (res.status === 401 && retry && path !== "/auth/refresh") {
+      if (await refreshAccessToken()) {
+        return request<T>(path, options, false);
+      }
+      clearTokens();
+    }
+
+    if (!res.ok) {
+      const errorData = await res.json().catch(() => null);
+      const message =
+        errorData && typeof errorData.detail === "string"
+          ? errorData.detail
+          : `Request failed with status ${res.status}`;
+      throw new Error(message);
+    }
+
+    if (res.status === 204) return undefined as T;
+    return (await res.json()) as T;
+  } catch (err) {
+    if ((err as Error).name === "AbortError") {
+      throw new Error("The server took too long to respond. Please try again.");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
   }
-
-  if (res.status === 204) return undefined as T;
-
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.detail ?? `Request failed: ${res.status}`);
-  }
-  return res.json() as Promise<T>;
 }
 
 export const api = {

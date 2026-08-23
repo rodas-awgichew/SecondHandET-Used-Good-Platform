@@ -3,17 +3,18 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { useMutation } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { useCreateListing } from "@/hooks/useListings";
 import { useCategories } from "@/hooks/useCategories";
 import { useMe } from "@/hooks/useAuth";
-import { Condition, ListingTier, PaymentInitiateResponse } from "@/types";
+import { Condition, ListingTier } from "@/types";
 import { 
   ArrowLeft, 
   UploadCloud, 
   X, 
   Loader2,
-  AlertCircle
+  AlertCircle,
+  Star
 } from "lucide-react";
 
 const CONDITIONS: { id: Condition; label: string; desc: string }[] = [
@@ -22,15 +23,22 @@ const CONDITIONS: { id: Condition; label: string; desc: string }[] = [
   { id: "fair", label: "Fair / Used", desc: "Functional with visible wear" },
 ];
 
+// Approximate — the authoritative fee lives server-side (settings.LISTING_FEE_BASIC/
+// FEATURED) and could be changed there without this UI knowing. There's no public
+// endpoint exposing it yet; if it drifts from what Chapa actually charges, that's
+// the fix (expose it), not hardcoding harder here.
+const TIERS: { id: ListingTier; label: string; fee: string; desc: string }[] = [
+  { id: "basic", label: "Basic", fee: "100 ETB", desc: "Standard listing, shown in normal search order" },
+  { id: "featured", label: "Featured", fee: "250 ETB", desc: "Bumped to the top of search for 14 days" },
+];
+
 const LOCATIONS = ["Bole", "Kazanchis", "Piazza", "Sarbet", "CMC", "Megenagna", "4 Kilo"];
 
 interface UploadSlot {
-  id: string;
   previewUrl: string;
   status: "uploading" | "done" | "error";
   url?: string;
   public_id?: string;
-  error?: string;
 }
 
 interface UploadSignature {
@@ -47,10 +55,6 @@ interface UploadSignature {
 async function uploadToCloudinary(file: File): Promise<{ url: string; public_id: string }> {
   const sig = await api.get<UploadSignature>("/uploads/signature");
 
-  if (!sig.cloud_name || !sig.api_key || !sig.signature || !sig.timestamp || !sig.folder) {
-    throw new Error("Upload service is not configured correctly.");
-  }
-
   const formData = new FormData();
   formData.append("file", file);
   formData.append("api_key", sig.api_key);
@@ -63,16 +67,13 @@ async function uploadToCloudinary(file: File): Promise<{ url: string; public_id:
     body: formData,
   });
 
-  const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(body?.error?.message ?? `Image upload failed (${res.status})`);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error?.message ?? "Image upload failed");
   }
 
-  if (!body.secure_url || !body.public_id) {
-    throw new Error("Cloudinary returned an incomplete upload response.");
-  }
-
-  return { url: body.secure_url as string, public_id: body.public_id as string };
+  const data = await res.json();
+  return { url: data.secure_url as string, public_id: data.public_id as string };
 }
 
 export default function CreateListingPage() {
@@ -86,6 +87,7 @@ export default function CreateListingPage() {
   const [categoryId, setCategoryId] = useState("");
   const [condition, setCondition] = useState<Condition>("lightly_used");
   const [neighborhood, setNeighborhood] = useState("Bole");
+  const [address, setAddress] = useState("");
   const [description, setDescription] = useState("");
   const [categoryNote, setCategoryNote] = useState("");
   const [tier, setTier] = useState<ListingTier>("basic");
@@ -93,23 +95,7 @@ export default function CreateListingPage() {
   const selectedCategory = categories.find((c) => c.id === categoryId);
   const isOtherCategory = selectedCategory?.slug === "other" || selectedCategory?.name?.toLowerCase() === "other";
 
-  const createListing = useMutation({
-    mutationFn: (payload: {
-      title: string;
-      description: string;
-      price: number;
-      condition: Condition;
-      category_id: string;
-      city: string;
-      neighborhood: string;
-      category_note: string | null;
-      images: { url: string; public_id: string }[];
-      tier: ListingTier;
-    }) => api.post<PaymentInitiateResponse>("/listings/", payload),
-    onSuccess: (payment) => {
-      window.location.href = payment.checkout_url;
-    },
-  });
+  const createListing = useCreateListing();
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files) return;
@@ -118,24 +104,20 @@ export default function CreateListingPage() {
 
     // Show local previews immediately, upload each in the background.
     const newSlots: UploadSlot[] = filesArray.map((file) => ({
-      id: crypto.randomUUID(),
       previewUrl: URL.createObjectURL(file),
       status: "uploading",
     }));
     setImages((prev) => [...prev, ...newSlots].slice(0, 5));
 
     filesArray.forEach(async (file, i) => {
-      const slotId = newSlots[i].id;
+      const slotIndex = images.length + i;
       try {
         const { url, public_id } = await uploadToCloudinary(file);
         setImages((prev) =>
-          prev.map((slot) => (slot.id === slotId ? { ...slot, status: "done", url, public_id } : slot))
+          prev.map((slot, idx) => (idx === slotIndex ? { ...slot, status: "done", url, public_id } : slot))
         );
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "Image upload failed.";
-        setImages((prev) =>
-          prev.map((slot) => (slot.id === slotId ? { ...slot, status: "error", error: message } : slot))
-        );
+      } catch {
+        setImages((prev) => prev.map((slot, idx) => (idx === slotIndex ? { ...slot, status: "error" } : slot)));
       }
     });
   };
@@ -151,18 +133,34 @@ export default function CreateListingPage() {
     e.preventDefault();
     if (!categoryId) return;
 
-    createListing.mutate({
-      title,
-      description,
-      price: parseFloat(price),
-      condition,
-      category_id: categoryId,
-      city: "Addis Ababa",
-      neighborhood,
-      category_note: isOtherCategory && categoryNote ? categoryNote : null,
-      images: uploadedImages.map(({ url, public_id }) => ({ url, public_id })),
-      tier,
-    });
+    createListing.mutate(
+      {
+        title,
+        description,
+        price: parseFloat(price),
+        condition,
+        category_id: categoryId,
+        // The app is Addis-Ababa-only for now (see the neighborhood list
+        // below and the footer's "Popular Hubs" section) — city is a
+        // required backend field but there's no multi-city UI yet, so it's
+        // fixed rather than exposed as a form field.
+        city: "Addis Ababa",
+        neighborhood,
+        address: address.trim() || undefined,
+        category_note: isOtherCategory && categoryNote ? categoryNote : null,
+        images: uploadedImages.map(({ url, public_id }) => ({ url, public_id })),
+        tier,
+      },
+      {
+        onSuccess: (data) => {
+          // Full-page navigation on purpose — Chapa's checkout is a
+          // different origin, and the listing isn't visible anywhere
+          // (including to its own owner) until payment clears, so
+          // there's nothing on this app to route to yet.
+          window.location.href = data.checkout_url;
+        },
+      }
+    );
   };
 
   if (isLoadingMe) {
@@ -210,7 +208,7 @@ export default function CreateListingPage() {
 
           <div className="grid grid-cols-3 sm:grid-cols-5 gap-3">
             {images.map((img, index) => (
-              <div key={img.id} className="relative aspect-square rounded-2xl overflow-hidden border border-neutral-200 group">
+              <div key={index} className="relative aspect-square rounded-2xl overflow-hidden border border-neutral-200 group">
                 <img src={img.previewUrl} alt={`Preview ${index}`} className="w-full h-full object-cover" />
                 {img.status === "uploading" && (
                   <div className="absolute inset-0 flex items-center justify-center bg-neutral-900/40">
@@ -220,7 +218,7 @@ export default function CreateListingPage() {
                 {img.status === "error" && (
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-red-900/60 text-white">
                     <AlertCircle size={16} />
-                    <span className="px-1 text-center text-[9px] font-bold">{img.error ?? "Failed"}</span>
+                    <span className="text-[9px] font-bold">Failed</span>
                   </div>
                 )}
                 <button
@@ -354,6 +352,24 @@ export default function CreateListingPage() {
             </select>
           </div>
 
+          {/* Address — free-text, separate from the hub dropdown above.
+              The hub stays fixed to a known list for search/filtering;
+              this is the specific meeting spot / landmark for the buyer. */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-neutral-900">
+              Street Address / Landmark <span className="font-normal text-neutral-500">(optional)</span>
+            </label>
+            <input
+              type="text"
+              maxLength={200}
+              placeholder="e.g. Near Edna Mall, behind the gas station"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              className="w-full rounded-2xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-xs font-medium text-neutral-900 focus:outline-none focus:border-primary"
+            />
+            <p className="text-[10px] text-neutral-500">Helps buyers find the exact meeting spot within the hub above.</p>
+          </div>
+
           {/* Description */}
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-neutral-900">Description</label>
@@ -369,28 +385,34 @@ export default function CreateListingPage() {
           </div>
         </div>
 
-        {/* Section 3: Listing plan */}
+        {/* Section 3: Listing Tier (payment required — no free tier) */}
         <div className="rounded-[2rem] border border-neutral-100 bg-surface p-6 shadow-sm space-y-4">
           <div>
-            <h2 className="text-sm font-bold text-neutral-900">Choose a listing plan</h2>
-            <p className="text-xs text-neutral-600">Payment is required before your item appears in the marketplace.</p>
+            <h2 className="text-sm font-bold text-neutral-900">Listing Plan</h2>
+            <p className="text-xs text-neutral-600">
+              Every listing requires a one-time fee via Chapa before it goes live.
+            </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {([
-              { id: "basic" as const, name: "Basic", price: "100 ETB", detail: "Standard marketplace listing" },
-              { id: "featured" as const, name: "Featured", price: "250 ETB", detail: "Featured placement for 14 days" },
-            ]).map((plan) => (
+            {TIERS.map((t) => (
               <button
                 type="button"
-                key={plan.id}
-                onClick={() => setTier(plan.id)}
-                className={`rounded-2xl border p-4 text-left transition-all ${tier === plan.id ? "border-primary bg-primary-50/50 ring-1 ring-primary" : "border-neutral-200 hover:border-neutral-300"}`}
+                key={t.id}
+                onClick={() => setTier(t.id)}
+                className={`p-4 rounded-2xl border text-left space-y-1.5 transition-all ${
+                  tier === t.id
+                    ? "border-primary bg-primary-50/50 ring-1 ring-primary"
+                    : "border-neutral-200 hover:border-neutral-300"
+                }`}
               >
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-bold text-neutral-900">{plan.name}</span>
-                  <span className="text-sm font-black text-primary">{plan.price}</span>
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-bold text-neutral-900 flex items-center gap-1.5">
+                    {t.id === "featured" && <Star size={14} className="fill-amber-400 text-amber-400" />}
+                    {t.label}
+                  </p>
+                  <span className="text-xs font-bold text-primary">{t.fee}</span>
                 </div>
-                <p className="mt-1 text-xs font-medium text-neutral-600">{plan.detail}</p>
+                <p className="text-[11px] text-neutral-600">{t.desc}</p>
               </button>
             ))}
           </div>
@@ -417,10 +439,10 @@ export default function CreateListingPage() {
           className="w-full py-4 rounded-2xl bg-primary text-sm font-bold text-primary-foreground shadow-sm hover:bg-primary-600 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
         >
           {createListing.isPending
-            ? "Publishing Listing..."
+            ? "Redirecting to payment…"
             : isUploadingImages
             ? "Uploading photos..."
-            : "Publish Item"}
+            : `Continue to Payment — ${TIERS.find((t) => t.id === tier)?.fee}`}
         </button>
 
       </form>
