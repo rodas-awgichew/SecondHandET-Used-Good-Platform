@@ -29,6 +29,7 @@ class User(Base, IDMixin, TimestampMixin):
         DateTime(timezone=True), nullable=True
     )
     city: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    avatar_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
 
     # `is_verified` is the single flag the frontend reads to show a badge.
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())

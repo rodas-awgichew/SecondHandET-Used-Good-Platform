@@ -16,17 +16,12 @@ import {
 
 export default function SellerDashboardPage() {
   const { data: me, isLoading: isLoadingMe } = useMe();
-  const { data: listings = [], isLoading: isLoadingListings } = useMyListings();
+  const { data: myListingsData, isLoading: isLoadingListings } = useMyListings();
+  const listings = myListingsData?.items ?? [];
 
-  const normalizedListings = Array.isArray(listings)
-    ? listings
-    : Array.isArray((listings as { items?: typeof listings })?.items)
-      ? (listings as { items: typeof listings }).items
-      : [];
-
-  const totalActive = normalizedListings.filter((i) => i.status === "active").length;
-  const totalSold = normalizedListings.filter((i) => i.status === "sold").length;
-  const totalViews = "—";
+  const totalActive = listings.filter((i) => i.status === "active").length;
+  const totalSold = listings.filter((i) => i.status === "sold").length;
+  const totalViews = listings.reduce((sum, i) => sum + i.view_count, 0);
 
   if (isLoadingMe) {
     return <div className="py-20 text-center text-sm font-medium text-neutral-600">Loading…</div>;
@@ -118,7 +113,7 @@ export default function SellerDashboardPage() {
                 <div key={i} className="h-14 animate-pulse rounded-2xl bg-neutral-50" />
               ))}
             </div>
-          ) : normalizedListings.length === 0 ? (
+          ) : listings.length === 0 ? (
             <p className="text-sm text-neutral-600 py-6 text-center">
               You haven&apos;t posted anything yet.{" "}
               <Link href="/listings/new" className="font-semibold text-primary hover:underline">
@@ -128,9 +123,12 @@ export default function SellerDashboardPage() {
             </p>
           ) : (
             <div className="divide-y divide-neutral-100">
-              {normalizedListings.slice(0, 4).map((listing) => {
-                const content = (
-                  <>
+              {listings.slice(0, 4).map((listing) => (
+                <Link
+                  key={listing.id}
+                  href="/dashboard/my-listings/"
+                  className="group flex items-center gap-4 py-3.5 transition-colors hover:bg-neutral-50 rounded-2xl px-2 -mx-2"
+                >
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-600 group-hover:bg-primary-50 group-hover:text-primary transition-colors">
                     <Eye size={18} />
                   </div>
@@ -138,39 +136,15 @@ export default function SellerDashboardPage() {
                     <p className="text-sm font-bold text-neutral-900 truncate group-hover:text-primary transition-colors">
                       {listing.title}
                     </p>
-                    <p className="text-xs font-medium text-neutral-600">
-                      {listing.city}
+                    <p className="text-xs font-medium text-neutral-600 capitalize">
+                      {listing.payment_status === "paid" ? listing.status : `Payment ${listing.payment_status}`} • {listing.city}
                     </p>
-                    
-                    {listing.payment_status !== "paid" && (
-                      <p className="text-[10px] font-bold uppercase tracking-wide text-amber-600">
-                        Payment {listing.payment_status ?? "pending"}
-                      </p>
-                    )}
                   </div>
                   <span className="text-xs font-bold text-primary shrink-0">
                     {listing.price.toLocaleString()} ETB
                   </span>
-                  </>
-                );
-
-                return listing.payment_status === "paid" ? (
-                  <Link
-                    key={listing.id}
-                    href={`/listings/${listing.id}`}
-                    className="group flex items-center gap-4 py-3.5 transition-colors hover:bg-neutral-50 rounded-2xl px-2 -mx-2"
-                  >
-                    {content}
-                  </Link>
-                ) : (
-                  <div
-                    key={listing.id}
-                    className="flex items-center gap-4 py-3.5 rounded-2xl px-2 -mx-2 opacity-75"
-                  >
-                    {content}
-                  </div>
-                );
-              })}
+                </Link>
+              ))}
             </div>
           )}
         </div>

@@ -3,6 +3,7 @@ import time
 import cloudinary
 import cloudinary.uploader
 import cloudinary.utils
+from fastapi import HTTPException, status
 
 from app.core.config import settings
 
@@ -23,6 +24,17 @@ def generate_upload_signature(folder: str = "secondhand-et/listings") -> dict:
     never leaves this function; only the resulting signature is sent to
     the client.
     """
+    if not (settings.CLOUDINARY_CLOUD_NAME and settings.CLOUDINARY_API_KEY and settings.CLOUDINARY_API_SECRET):
+        # Without this check, cloudinary.utils.api_sign_request raises a
+        # bare ValueError that FastAPI turns into an opaque 500 with no
+        # useful message — this was silently breaking every image upload
+        # in a local setup with an unfilled .env. Fail with a message that
+        # actually says what's wrong instead.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Image uploads aren't configured — CLOUDINARY_CLOUD_NAME/API_KEY/API_SECRET are missing from the backend .env.",
+        )
+
     timestamp = int(time.time())
     params_to_sign = {"timestamp": timestamp, "folder": folder}
 

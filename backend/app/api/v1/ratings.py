@@ -31,6 +31,8 @@ async def create_rating(
         listing = await db.get(Listing, payload.listing_id)
         if listing is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Listing not found")
+        if listing.seller_id != payload.seller_id:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This listing belongs to a different seller")
 
     # The DB unique constraint is (rater_id, seller_id, listing_id) — but
     # Postgres treats every NULL as distinct from every other NULL, so that

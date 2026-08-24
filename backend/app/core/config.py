@@ -15,7 +15,10 @@ class Settings(BaseSettings):
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 30
     ENVIRONMENT: str = "development"
     RESEND_API_KEY: str = ""
-    RESEND_FROM: str = "onboarding@resend.dev"
+    # Must be a sender address/domain verified in the Resend account.
+    # Leaving this empty deliberately disables email delivery instead of
+    # claiming a link was sent when a development-only sender is rejected.
+    RESEND_FROM: str = ""
 
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""

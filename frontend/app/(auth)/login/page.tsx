@@ -1,12 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { loginSchema, LoginInput } from "@/lib/schemas";
 import { useLogin } from "@/hooks/useAuth";
-import { Mail, Lock, Loader2, AlertCircle } from "lucide-react";
+import { Mail, Lock, Loader2, AlertCircle, Eye, EyeOff } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
 
@@ -15,6 +16,7 @@ export default function LoginPage() {
   const searchParams = useSearchParams();
   const oauthError = searchParams?.get("error") === "oauth_failed";
   const login = useLogin();
+  const [showPassword, setShowPassword] = useState(false);
 
   const {
     register,
@@ -111,7 +113,7 @@ export default function LoginPage() {
             )}
           </div>
 
-          {/* Password Field */}
+          {/* Password Field with Toggle */}
           <div className="space-y-1">
             <div className="flex items-center justify-between">
               <label className="text-xs font-semibold text-neutral-700">
@@ -127,11 +129,19 @@ export default function LoginPage() {
             <div className="relative">
               <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
               <input
-                type="password"
+                type={showPassword ? "text" : "password"}
                 {...register("password")}
                 placeholder="••••••••"
-                className="w-full rounded-2xl border border-neutral-200 bg-neutral-50/50 pl-10 pr-4 py-2.5 text-sm transition-colors focus:border-primary focus:bg-white focus:outline-none"
+                className="w-full rounded-2xl border border-neutral-200 bg-neutral-50/50 pl-10 pr-10 py-2.5 text-sm transition-colors focus:border-primary focus:bg-white focus:outline-none"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600 focus:outline-none"
+                tabIndex={-1}
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
             </div>
             {errors.password && (
               <p className="pl-1 text-[11px] font-medium text-red-500">

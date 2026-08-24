@@ -109,8 +109,15 @@ async def forgot_password(
         return ForgotPasswordResponse(message=message)
 
     if settings.ENVIRONMENT.lower() != "production":
-        return ForgotPasswordResponse(message=message, reset_url=reset_url)
-    return ForgotPasswordResponse(message=message)
+        return ForgotPasswordResponse(
+            message="Email delivery is not configured locally. Use the development reset link below.",
+            reset_url=reset_url,
+        )
+    logger.error("Password reset email is disabled: RESEND_API_KEY or RESEND_FROM is missing")
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Password reset email is not configured. Set RESEND_API_KEY and a verified RESEND_FROM address.",
+    )
 
 
 @router.post("/reset-password")
@@ -132,6 +139,7 @@ async def reset_password(payload: ResetPasswordRequest, db: AsyncSession = Depen
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This reset link is invalid or has expired")
 
     user.password_hash = hash_password(payload.password)
+    user.password_changed_at = now
     reset_token.used_at = now
     await db.execute(
         PasswordResetToken.__table__.update()

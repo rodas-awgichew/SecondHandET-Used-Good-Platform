@@ -69,6 +69,15 @@ async def verify_payment(payload: VerifyPaymentRequest, db: AsyncSession = Depen
     if the webhook hasn't arrived yet (or never arrives, in local dev
     without a public callback URL — see BACKEND_PUBLIC_URL).
     """
+    # When the webhook already marked this payment successful, return our
+    # local result immediately. A redundant external verification can hang
+    # after the listing is already live.
+    existing = (await db.execute(select(Payment).where(Payment.tx_ref == payload.tx_ref))).scalar_one_or_none()
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown transaction")
+    if existing.status == PaymentStatus.success:
+        return VerifyPaymentResponse(status=existing.status, listing_id=existing.listing_id, tx_ref=existing.tx_ref)
+
     try:
         chapa_response = await verify_transaction(payload.tx_ref)
     except ChapaError as e:

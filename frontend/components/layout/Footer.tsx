@@ -78,9 +78,9 @@ export function Footer() {
             <h4 className="text-xs font-bold uppercase tracking-widest text-neutral-900">Platform</h4>
             <ul className="space-y-2.5 text-xs font-medium text-neutral-600">
               <li><Link href="/listings/new" className="transition-colors hover:text-primary">Sell an Item</Link></li>
-              <li><Link href="#" className="transition-colors hover:text-primary">Verification</Link></li>
-              <li><Link href="#" className="transition-colors hover:text-primary">Safety Guidelines</Link></li>
-              <li><Link href="#" className="transition-colors hover:text-primary">Community Standards</Link></li>
+              <li><Link href="/dashboard/verify-id" className="transition-colors hover:text-primary">Verification</Link></li>
+              <li><Link href="/guidelines#safety" className="transition-colors hover:text-primary">Safety Guidelines</Link></li>
+              <li><Link href="/guidelines#community" className="transition-colors hover:text-primary">Community Standards</Link></li>
             </ul>
           </div>
 
@@ -89,10 +89,10 @@ export function Footer() {
             <h4 className="text-xs font-bold uppercase tracking-widest text-neutral-900">Popular Hubs</h4>
             <ul className="space-y-2.5 text-xs font-medium text-neutral-600">
               <li><span className="text-neutral-900 font-semibold">Addis Ababa:</span></li>
-              <li className="pl-2">Bole</li>
-              <li className="pl-2">Kazanchis</li>
-              <li className="pl-2">Piazza</li>
-              <li className="pl-2">Sarbet</li>
+              <li className="pl-2"><Link href="/search?city=Addis%20Ababa&q=Bole" className="hover:text-primary">Bole</Link></li>
+              <li className="pl-2"><Link href="/search?city=Addis%20Ababa&q=Kazanchis" className="hover:text-primary">Kazanchis</Link></li>
+              <li className="pl-2"><Link href="/search?city=Addis%20Ababa&q=Piazza" className="hover:text-primary">Piazza</Link></li>
+              <li className="pl-2"><Link href="/search?city=Addis%20Ababa&q=Sarbet" className="hover:text-primary">Sarbet</Link></li>
             </ul>
           </div>
 
@@ -102,9 +102,9 @@ export function Footer() {
         <div className="mt-16 flex flex-col items-center justify-between gap-4 border-t border-neutral-100 pt-8 text-xs font-medium text-neutral-600 md:flex-row">
           <p>© {new Date().getFullYear()} SecondHand ET. All rights reserved.</p>
           <div className="flex gap-6">
-            <Link href="#" className="hover:text-primary transition-colors">Privacy Policy</Link>
-            <Link href="#" className="hover:text-primary transition-colors">Terms of Service</Link>
-            <Link href="#" className="hover:text-primary transition-colors">Trust & Safety</Link>
+            <Link href="/guidelines#privacy" className="hover:text-primary transition-colors">Privacy Policy</Link>
+            <Link href="/guidelines#terms" className="hover:text-primary transition-colors">Terms of Service</Link>
+            <Link href="/guidelines#safety" className="hover:text-primary transition-colors">Trust & Safety</Link>
           </div>
         </div>
 

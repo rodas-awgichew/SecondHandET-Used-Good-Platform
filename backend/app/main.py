@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
-from app.api.v1 import admin, auth, categories, favorites, listings, payments, ratings, reports, uploads, users
+from app.api.v1 import admin, auth, categories, favorites, listings, messages, payments, ratings, reports, uploads, users
 from app.core.config import settings
 from app.core.rate_limit import limiter
 
@@ -30,6 +30,7 @@ app.include_router(users.router, prefix="/api/v1/users", tags=["users"])
 app.include_router(categories.router, prefix="/api/v1/categories", tags=["categories"])
 app.include_router(favorites.router, prefix="/api/v1/favorites", tags=["favorites"])
 app.include_router(listings.router, prefix="/api/v1/listings", tags=["listings"])
+app.include_router(messages.router, prefix="/api/v1/messages", tags=["messages"])
 app.include_router(ratings.router, prefix="/api/v1/ratings", tags=["ratings"])
 app.include_router(reports.router, prefix="/api/v1/reports", tags=["reports"])
 app.include_router(uploads.router, prefix="/api/v1/uploads", tags=["uploads"])

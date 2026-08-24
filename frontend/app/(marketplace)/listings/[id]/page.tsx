@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useListing, useListings } from "@/hooks/useListings";
@@ -14,7 +14,6 @@ import {
   MessageSquare, 
   Phone, 
   Share2, 
-  Heart, 
   ArrowLeft,
   CheckCircle2,
   Eye,
@@ -26,9 +25,12 @@ import {
 } from "lucide-react";
 
 import { conditionLabel } from "@/lib/format";
+import { RatingsPanel } from "@/components/listings/RatingsPanel";
+import FavoriteButton from "@/components/listings/FavoriteButton";
 
 export default function ListingDetailPage() {
   const params = useParams();
+  const router = useRouter();
   const listingId = params?.id as string;
 
   const { data: listing, isLoading, isError } = useListing(listingId);
@@ -36,9 +38,12 @@ export default function ListingDetailPage() {
 
   // State Management (must be declared unconditionally, before any early return)
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
-  const [isSaved, setIsSaved] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
   const [showPhone, setShowPhone] = useState(false);
+  const [showShareMenu, setShowShareMenu] = useState(false);
+  const [showReportDialog, setShowReportDialog] = useState(false);
+  const [reportReason, setReportReason] = useState("Suspicious or fraudulent listing");
+  const [reportSuccess, setReportSuccess] = useState(false);
 
   const reportMutation = useMutation({
     mutationFn: (reason: string) => api.post("/reports", { listing_id: listingId, reason }),
@@ -87,17 +92,31 @@ export default function ListingDetailPage() {
   };
 
   // Clipboard Share
-  const handleShare = () => {
-    if (typeof window !== "undefined") {
-      navigator.clipboard.writeText(window.location.href);
-      setIsCopied(true);
-      setTimeout(() => setIsCopied(false), 2000);
+  const handleShare = async (channel: "native" | "copy" | "telegram") => {
+    const url = window.location.href;
+    if (channel === "native" && navigator.share) {
+      await navigator.share({ title: listing.title, text: `Check out ${listing.title} on SecondHand ET`, url });
+      setShowShareMenu(false);
+      return;
     }
+    if (channel === "telegram") {
+      window.open(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(listing.title)}`, "_blank", "noopener,noreferrer");
+      setShowShareMenu(false);
+      return;
+    }
+    await navigator.clipboard.writeText(url);
+    setIsCopied(true);
+    setShowShareMenu(false);
+    setTimeout(() => setIsCopied(false), 2000);
   };
 
   const handleReport = () => {
-    if (reportMutation.isPending || reportMutation.isSuccess) return;
-    reportMutation.mutate("Inappropriate or suspicious listing");
+    if (!me) {
+      router.push(`/login?next=${encodeURIComponent(`/listings/${listingId}`)}`);
+      return;
+    }
+    if (reportMutation.isPending) return;
+    reportMutation.mutate(reportReason, { onSuccess: () => { setShowReportDialog(false); setReportSuccess(true); } });
   };
 
   return (
@@ -111,23 +130,26 @@ export default function ListingDetailPage() {
           <ArrowLeft size={16} /> Back to Browse
         </Link>
         <div className="flex gap-2">
-          <button 
-            onClick={() => setIsSaved(!isSaved)}
-            aria-label="Save Listing"
-            className={`rounded-xl border border-neutral-200 bg-surface p-2.5 transition-colors ${
-              isSaved ? "border-primary text-primary bg-primary-50" : "text-neutral-600 hover:border-primary hover:text-primary"
-            }`}
-          >
-            <Heart size={18} className={isSaved ? "fill-primary" : ""} />
-          </button>
-          <button 
-            onClick={handleShare}
+          <FavoriteButton
+            listingId={listing.id}
+            size={18}
+            className="rounded-xl border border-neutral-200 bg-surface p-2.5 text-neutral-600 transition-colors hover:border-primary hover:text-primary"
+          />
+          <button
+            onClick={() => setShowShareMenu((value) => !value)}
             aria-label="Share Listing"
             className="flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-surface px-3 py-2 text-xs font-semibold text-neutral-600 transition-colors hover:border-primary hover:text-primary"
           >
             {isCopied ? <Check size={16} className="text-primary" /> : <Share2 size={16} />}
             <span>{isCopied ? "Copied!" : "Share"}</span>
           </button>
+          {showShareMenu && (
+            <div className="absolute right-4 top-16 z-20 w-40 rounded-xl border border-neutral-200 bg-surface p-2 text-xs shadow-lg">
+              {typeof navigator !== "undefined" && "share" in navigator && <button onClick={() => handleShare("native")} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-neutral-50">More options…</button>}
+              <button onClick={() => handleShare("telegram")} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-neutral-50">Share on Telegram</button>
+              <button onClick={() => handleShare("copy")} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-neutral-50">Copy link</button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -294,16 +316,12 @@ export default function ListingDetailPage() {
                 <AlertTriangle size={14} className="text-primary" /> Buyer Safety Tip
               </span>
               <button
-                onClick={handleReport}
-                disabled={reportMutation.isPending || reportMutation.isSuccess || isOwnListing}
+                onClick={() => { setReportSuccess(false); setShowReportDialog(true); }}
+                disabled={reportMutation.isPending || isOwnListing}
                 className="flex items-center gap-1 text-[11px] font-semibold text-neutral-500 hover:text-neutral-900 disabled:opacity-50"
               >
                 <Flag size={12} />
-                {reportMutation.isSuccess
-                  ? "Reported"
-                  : reportMutation.isPending
-                  ? "Reporting…"
-                  : "Report"}
+                Report
               </button>
             </div>
             <p className="text-xs text-neutral-600 font-medium leading-relaxed">
@@ -314,6 +332,7 @@ export default function ListingDetailPage() {
                 {(reportMutation.error as Error).message || "Couldn't submit report — try again."}
               </p>
             )}
+            {reportSuccess && <p className="text-[11px] font-semibold text-emerald-700">Thanks—your report was submitted for review.</p>}
           </div>
 
         </div>
@@ -350,6 +369,21 @@ export default function ListingDetailPage() {
           </div>
         </div>
       </div>
+
+      <RatingsPanel sellerId={listing.seller.id} listingId={listing.id} currentUserId={me?.id} />
+
+      {showReportDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <form onSubmit={(event) => { event.preventDefault(); handleReport(); }} className="w-full max-w-md space-y-4 rounded-2xl bg-surface p-6 shadow-xl">
+            <div><h2 className="text-lg font-bold">Report this listing</h2><p className="text-sm text-neutral-600">Reports are reviewed by the marketplace team.</p></div>
+            <select value={reportReason} onChange={(event) => setReportReason(event.target.value)} className="w-full rounded-xl border p-3 text-sm">
+              <option>Suspicious or fraudulent listing</option><option>Misleading description or price</option><option>Prohibited or unsafe item</option><option>Inappropriate content</option><option>Spam or duplicate listing</option>
+            </select>
+            {reportMutation.isError && <p className="text-sm text-red-600">{(reportMutation.error as Error).message}</p>}
+            <div className="flex justify-end gap-2"><button type="button" onClick={() => setShowReportDialog(false)} className="rounded-xl border px-4 py-2 text-sm">Cancel</button><button disabled={reportMutation.isPending} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white">{reportMutation.isPending ? "Submitting…" : "Submit report"}</button></div>
+          </form>
+        </div>
+      )}
 
       {/* You Might Also Like Section */}
       {relatedListings.length > 0 && (
