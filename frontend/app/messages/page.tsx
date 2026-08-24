@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowDown, Send, Clock, Check, CheckCheck } from "lucide-react";
 import { useSearchParams } from "next/navigation";
@@ -68,6 +68,14 @@ function groupMessages(messages: Message[]) {
 }
 
 export default function MessagesPage() {
+  return (
+    <Suspense fallback={null}>
+      <MessagesContent />
+    </Suspense>
+  );
+}
+
+function MessagesContent() {
   const params = useSearchParams();
   const otherUserId = params.get("other_user_id") ?? params.get("seller");
   const listingId = params.get("item");
@@ -196,7 +204,7 @@ export default function MessagesPage() {
           {messages.isLoading && <p className="text-sm text-neutral-500">Loading conversation…</p>}
 
           {messages.isError && (
-            <p className="text-sm text-red-600">Couldn't load this conversation. Try refreshing the page.</p>
+            <p className="text-sm text-red-600">Couldn&apos;t load this conversation. Try refreshing the page.</p>
           )}
 
           {!messages.isLoading && !messages.isError && (messages.data?.length ?? 0) === 0 && (
