@@ -6,9 +6,9 @@ own. Run this directly against the database when you and your team decide
 someone should have admin access.
 
 Usage:
-    python -m scripts.make_admin +251911111111
+    python -m app.scripts.make_admin +251911111111
 Or in Docker:
-    docker compose exec api python -m scripts.make_admin +251911111111
+    docker compose exec api python -m app.scripts.make_admin +251911111111
 """
 
 import asyncio
@@ -40,7 +40,7 @@ async def make_admin(phone: str):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        print("Usage: python -m scripts.make_admin <phone>")
+        print("Usage: python -m app.scripts.make_admin <phone>")
         sys.exit(1)
 
     asyncio.run(make_admin(sys.argv[1]))

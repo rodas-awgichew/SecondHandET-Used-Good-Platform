@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 from app.api.v1.deps import get_current_admin
 from app.core.database import get_db
 from app.models.listing import Listing, ListingStatus
+from app.models.payment import Payment, PaymentStatus
 from app.models.report import Report, ReportStatus
 from app.models.user import IDVerificationStatus, User
 from app.schemas.admin import (
@@ -23,9 +24,50 @@ from app.schemas.admin import (
     PaginatedAdminListings,
     PaginatedAdminReports,
     PaginatedAdminUsers,
+    AdminPaymentItem,
+    PaginatedAdminPayments,
 )
+from app.core.security import create_access_token, create_refresh_token, verify_password
+from app.schemas.auth import LoginResponse
+from app.schemas.user import UserLogin
 
 router = APIRouter()
+
+
+@router.post("/auth/login", response_model=LoginResponse)
+async def admin_login(payload: UserLogin, db: AsyncSession = Depends(get_db)):
+    """Dedicated admin login endpoint. Only pre-provisioned is_admin users pass."""
+    user = (await db.execute(
+        select(User).where(or_(User.phone == payload.identifier, User.email == payload.identifier))
+    )).scalar_one_or_none()
+    if user is None or not user.is_admin or user.is_banned or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid administrator credentials")
+    return LoginResponse(access_token=create_access_token(user.id), refresh_token=create_refresh_token(user.id), user=user)
+
+
+@router.get("/payments", response_model=PaginatedAdminPayments)
+async def admin_list_payments(
+    payment_status: Optional[PaymentStatus] = Query(default=None, alias="status"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    _admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    conditions = [Payment.status == payment_status] if payment_status else []
+    total = (await db.execute(select(func.count()).select_from(Payment).where(*conditions))).scalar_one()
+    rows = (await db.execute(
+        select(Payment, Listing.title, User.name)
+        .outerjoin(Listing, Payment.listing_id == Listing.id)
+        .outerjoin(User, Payment.user_id == User.id)
+        .where(*conditions)
+        .order_by(Payment.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )).all()
+    return PaginatedAdminPayments(
+        items=[AdminPaymentItem(id=p.id, tx_ref=p.tx_ref, listing_id=p.listing_id, listing_title=title, seller_name=name, tier=p.tier, amount=p.amount, currency=p.currency, status=p.status, created_at=p.created_at, paid_at=p.paid_at) for p, title, name in rows],
+        total=total, page=page, page_size=page_size,
+    )
 
 
 # ---------------------------------------------------------------------------
