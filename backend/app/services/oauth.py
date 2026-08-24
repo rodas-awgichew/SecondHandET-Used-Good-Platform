@@ -15,7 +15,7 @@ def build_google_authorize_url(state: str | None = None) -> str:
         "client_id": settings.GOOGLE_CLIENT_ID,
         "response_type": "code",
         "scope": settings.GOOGLE_SCOPES,
-        "redirect_uri": f"{settings.BACKEND_ORIGIN}/api/v1/auth/oauth/google/callback",
+        "redirect_uri": f"{settings.BACKEND_PUBLIC_URL}/api/v1/auth/oauth/google/callback",
         "access_type": "offline",
         "prompt": "consent",
     }
@@ -29,7 +29,7 @@ async def exchange_google_code(code: str) -> Dict:
         "code": code,
         "client_id": settings.GOOGLE_CLIENT_ID,
         "client_secret": settings.GOOGLE_CLIENT_SECRET,
-        "redirect_uri": f"{settings.BACKEND_ORIGIN}/api/v1/auth/oauth/google/callback",
+        "redirect_uri": f"{settings.BACKEND_PUBLIC_URL}/api/v1/auth/oauth/google/callback",
         "grant_type": "authorization_code",
     }
     async with httpx.AsyncClient() as client:
