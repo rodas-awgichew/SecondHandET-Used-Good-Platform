@@ -70,7 +70,7 @@ export default function InboxPage() {
       {inbox.isLoading && <p className="text-sm text-neutral-500">Loading conversations…</p>}
 
       {inbox.isError && (
-        <p className="text-sm text-red-600">Couldn't load your inbox. Try refreshing the page.</p>
+        <p className="text-sm text-red-600">Couldn&apos;t load your inbox. Try refreshing the page.</p>
       )}
 
       {!inbox.isLoading && !inbox.isError && inbox.data?.length === 0 && (
