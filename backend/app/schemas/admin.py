@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.models.listing import Condition, ListingPaymentStatus, ListingStatus, ListingTier
 from app.models.report import ReportStatus
 from app.models.user import IDVerificationStatus
+from app.models.payment import PaymentStatus
 
 
 class AdminListingItem(BaseModel):
@@ -97,4 +98,25 @@ class BanUserRequest(BaseModel):
 
 class IDVerificationDecision(BaseModel):
     decision: Literal["approve", "reject"]
+
+
+class AdminPaymentItem(BaseModel):
+    id: uuid.UUID
+    tx_ref: str
+    listing_id: Optional[uuid.UUID]
+    listing_title: Optional[str]
+    seller_name: Optional[str]
+    tier: ListingTier
+    amount: Decimal
+    currency: str
+    status: PaymentStatus
+    created_at: datetime
+    paid_at: Optional[datetime]
+
+
+class PaginatedAdminPayments(BaseModel):
+    items: list[AdminPaymentItem]
+    total: int
+    page: int
+    page_size: int
 

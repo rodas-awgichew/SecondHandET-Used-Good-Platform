@@ -133,6 +133,7 @@ export interface User {
   email: string | null;
   city: string | null;
   is_verified: boolean;
+  is_admin: boolean;
   avg_rating: number | null;
   id_verification_status: "not_submitted" | "pending" | "verified" | "rejected";
   avatar_url?: string | null;

@@ -63,6 +63,7 @@ class UserPublic(BaseModel):
     email: Optional[str]
     city: Optional[str]
     is_verified: bool
+    is_admin: bool = False
     id_verification_status: IDVerificationStatus
     avg_rating: Optional[float]
     avatar_url: Optional[str] = None
