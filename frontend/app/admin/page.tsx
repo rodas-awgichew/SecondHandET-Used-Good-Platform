@@ -24,7 +24,7 @@ import { useMe } from "@/hooks/useAuth";
 
 type Report = { id: string; listing_id: string | null; listing_title: string | null; reporter_name: string; reason: string; status: "open" | "reviewed" | "dismissed"; created_at: string };
 type Listing = { id: string; title: string; seller_name: string; seller_phone: string; status: "active" | "sold" | "flagged"; payment_status: string; price: number; city: string; open_report_count: number };
-type AdminUser = { id: string; name: string; phone: string; email: string | null; is_verified: boolean; id_verification_status: "not_submitted" | "pending" | "verified" | "rejected"; is_admin: boolean; is_banned: boolean; avg_rating: number | null };
+type AdminUser = { id: string; name: string; phone: string; email: string | null; is_verified: boolean; id_verification_status: "not_submitted" | "pending" | "verified" | "rejected"; national_id_number: string | null; national_id_photo_url: string | null; is_admin: boolean; is_banned: boolean; avg_rating: number | null };
 type Paginated<T> = { items: T[]; total: number };
 type Payment = { id: string; tx_ref: string; listing_title: string | null; seller_name: string | null; tier: string; amount: number; currency: string; status: "pending" | "success" | "failed"; created_at: string; paid_at: string | null };
 type Tab = "overview" | "reports" | "verification" | "listings" | "payments" | "users";
@@ -523,15 +523,35 @@ function VerificationTable({ users, action }: { users: AdminUser[]; action: (dat
   return (
     <div className="space-y-3">
       {users.length ? users.map(user => (
-        <div key={user.id} className="flex flex-col justify-between gap-3 rounded-2xl border border-neutral-100 bg-neutral-50 p-4 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-3">
+        <div key={user.id} className="flex flex-col gap-4 rounded-2xl border border-neutral-100 bg-neutral-50 p-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex min-w-0 items-start gap-3">
             <InitialsAvatar name={user.name} />
-            <div>
+            <div className="min-w-0">
               <p className="font-bold text-neutral-900">{user.name}</p>
               <p className="text-xs font-medium text-neutral-500">{user.phone} · {user.email ?? "No email"}</p>
+              <p className="mt-2 text-xs font-bold text-neutral-700">
+                National ID: <span className="font-mono font-medium">{user.national_id_number ?? "Not provided"}</span>
+              </p>
+              {user.national_id_photo_url ? (
+                <a
+                  href={user.national_id_photo_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-3 block w-fit"
+                >
+                  <img
+                    src={user.national_id_photo_url}
+                    alt={`National ID for ${user.name}`}
+                    className="h-28 w-44 rounded-xl border border-neutral-200 object-cover"
+                  />
+                  <span className="mt-1 block text-[11px] font-bold text-primary hover:underline">Open full-size photo</span>
+                </a>
+              ) : (
+                <p className="mt-2 text-xs font-semibold text-red-600">ID photo missing</p>
+              )}
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex shrink-0 gap-2">
             <button onClick={() => action({ id: user.id, decision: "approve" })} className="inline-flex items-center gap-1 rounded-full bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground">
               <CheckCircle2 size={14} />Approve
             </button>

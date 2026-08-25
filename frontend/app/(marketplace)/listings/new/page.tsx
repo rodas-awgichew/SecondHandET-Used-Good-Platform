@@ -14,7 +14,8 @@ import {
   X, 
   Loader2,
   AlertCircle,
-  Star
+  Star,
+  ShieldCheck
 } from "lucide-react";
 
 const CONDITIONS: { id: Condition; label: string; desc: string }[] = [
@@ -184,6 +185,28 @@ export default function CreateListingPage() {
         <p className="text-sm font-bold text-neutral-900">Log in to post an item.</p>
         <Link href="/login" className="text-sm font-semibold text-primary hover:underline">
           Log in
+        </Link>
+      </div>
+    );
+  }
+
+  if (!me.is_verified) {
+    const verificationMessage = me.id_verification_status === "pending"
+      ? "Your identity documents are being reviewed. You can post an item after approval."
+      : me.id_verification_status === "rejected"
+      ? "Your identity verification was not approved. Please resubmit your documents before posting an item."
+      : "Identity verification is required before you can post an item.";
+
+    return (
+      <div className="mx-auto max-w-xl space-y-4 py-16 text-center">
+        <ShieldCheck size={40} className="mx-auto text-primary" />
+        <h1 className="text-2xl font-black text-neutral-900">Verify your identity first</h1>
+        <p className="text-sm font-medium text-neutral-600">{verificationMessage}</p>
+        <Link
+          href="/dashboard/verify-id"
+          className="inline-flex items-center justify-center rounded-2xl bg-primary px-5 py-3 text-sm font-bold text-primary-foreground"
+        >
+          {me.id_verification_status === "pending" ? "View verification status" : "Verify identity"}
         </Link>
       </div>
     );
