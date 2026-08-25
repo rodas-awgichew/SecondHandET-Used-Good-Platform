@@ -30,9 +30,10 @@ class Settings(BaseSettings):
     CLOUDINARY_API_SECRET: str = ""
 
     # CORS
-    FRONTEND_ORIGIN: str = "http://localhost:3000"
+    FRONTEND_ORIGIN: str = "https://second-hand-et-used-good-platform-hun7lqw17-sadorras-projects.vercel.app"
+    CORS_ORIGINS: str = ""
 
-    BACKEND_PUBLIC_URL: str = "http://localhost:8000"
+    BACKEND_PUBLIC_URL: str = "https://secondhandet-used-good-platform.onrender.com"
 
 
     # Chapa
