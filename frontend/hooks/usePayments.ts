@@ -8,6 +8,7 @@ import { VerifyPaymentResponse } from "@/types";
 // happened; a status param here would just be something to spoof.
 export function useVerifyPayment() {
   return useMutation({
+    retry: false,
     mutationFn: (txRef: string) =>
       api.post<VerifyPaymentResponse>("/payments/verify", { tx_ref: txRef }),
   });

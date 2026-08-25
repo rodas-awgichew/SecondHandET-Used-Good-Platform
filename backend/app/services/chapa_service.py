@@ -4,6 +4,7 @@ import logging
 import re
 from decimal import Decimal
 from typing import Optional
+from urllib.parse import urlencode
 
 import httpx
 
@@ -17,6 +18,28 @@ def _chapa_customization_text(value: str, max_length: int) -> str:
     sanitized = re.sub(r"[^A-Za-z0-9_. -]", "", value)
     sanitized = re.sub(r"\s+", " ", sanitized).strip()
     return sanitized[:max_length]
+
+
+def _normalize_chapa_phone(phone_number: Optional[str]) -> Optional[str]:
+    """Return Chapa's Ethiopian local format, or omit unsupported numbers."""
+    if not phone_number:
+        return None
+
+    digits = re.sub(r"\D", "", phone_number)
+    if digits.startswith("251") and len(digits) == 12:
+        digits = "0" + digits[3:]
+
+    if len(digits) == 10 and digits.startswith(("07", "09")):
+        return digits
+
+    logger.warning("Omitting invalid Chapa phone number from checkout payload")
+    return None
+
+
+def _build_return_url(tx_ref: str) -> str:
+    base_url = settings.CHAPA_RETURN_URL or f"{settings.FRONTEND_ORIGIN}/payment/success"
+    separator = "&" if "?" in base_url else "?"
+    return f"{base_url}{separator}{urlencode({'tx_ref': tx_ref})}"
 
 
 class ChapaError(Exception):
@@ -48,15 +71,17 @@ async def initialize_transaction(
         "first_name": first_name,
         "last_name": last_name,
         "tx_ref": tx_ref,
-        "callback_url": f"{settings.BACKEND_PUBLIC_URL}/api/v1/payments/chapa/webhook",
-        "return_url": f"{settings.FRONTEND_ORIGIN}/payment/success?tx_ref={tx_ref}",
+        "callback_url": settings.CHAPA_CALLBACK_URL
+        or f"{settings.BACKEND_PUBLIC_URL}/api/v1/payments/chapa/webhook",
+        "return_url": _build_return_url(tx_ref),
         "customization": {
             "title": _chapa_customization_text(title, 16),
             "description": _chapa_customization_text(description, 100),
         },
     }
-    if phone_number:
-        payload["phone_number"] = phone_number
+    normalized_phone = _normalize_chapa_phone(phone_number)
+    if normalized_phone:
+        payload["phone_number"] = normalized_phone
 
     headers = {
         "Authorization": f"Bearer {settings.CHAPA_SECRET_KEY}",

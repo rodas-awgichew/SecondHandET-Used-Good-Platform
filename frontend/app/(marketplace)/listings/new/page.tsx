@@ -129,6 +129,17 @@ export default function CreateListingPage() {
   const uploadedImages = images.filter((img): img is UploadSlot & { url: string; public_id: string } => img.status === "done");
   const isUploadingImages = images.some((img) => img.status === "uploading");
 
+  const paymentErrorMessage = createListing.error instanceof Error
+    ? createListing.error.message
+    : "We couldn't start payment right now.";
+  const friendlyPaymentError = paymentErrorMessage.includes("Invalid Phone number")
+    ? "Your account phone number needs updating before payment. Update it in your profile and try again."
+    : paymentErrorMessage.includes("Could not reach the payment provider")
+    ? "Payment service is temporarily unreachable. Your listing was saved; please try again in a moment."
+    : paymentErrorMessage.includes("Chapa rejected")
+    ? "Payment service rejected this request. Please check your account details and try again."
+    : paymentErrorMessage;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!categoryId) return;
@@ -427,9 +438,10 @@ export default function CreateListingPage() {
         </p>
 
         {createListing.isError && (
-          <p className="text-xs font-semibold text-red-600 text-center">
-            {(createListing.error as Error).message || "Couldn't publish this listing — try again."}
-          </p>
+          <div className="space-y-1 text-center" role="alert">
+            <p className="text-xs font-semibold text-red-600">{friendlyPaymentError}</p>
+            <p className="text-[11px] text-neutral-600">No listing fee was charged. You can correct the issue and submit again.</p>
+          </div>
         )}
 
         {/* Submit Action */}
