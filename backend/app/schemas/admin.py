@@ -79,6 +79,8 @@ class AdminUserItem(BaseModel):
     email: Optional[str]
     is_verified: bool
     id_verification_status: IDVerificationStatus
+    national_id_number: Optional[str]
+    national_id_photo_url: Optional[str]
     is_admin: bool
     is_banned: bool
     avg_rating: Optional[float]

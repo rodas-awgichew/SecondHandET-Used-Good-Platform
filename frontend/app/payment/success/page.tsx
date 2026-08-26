@@ -4,37 +4,60 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, XCircle, Loader2 } from "lucide-react";
-import { useVerifyPayment } from "@/hooks/usePayments";
 import { useRetryPayment } from "@/hooks/useListings";
+import { api } from "@/lib/api";
+import { VerifyPaymentResponse } from "@/types";
 
 function PaymentSuccessContent() {
   const searchParams = useSearchParams();
   // Chapa deployments use both spellings in return URLs; accept either.
   const txRef = searchParams?.get("tx_ref") ?? searchParams?.get("trx_ref");
-  const verifyPayment = useVerifyPayment();
   const retryPayment = useRetryPayment();
   const hasVerifiedRef = useRef(false);
   const [attempts, setAttempts] = useState(0);
+  const [result, setResult] = useState<VerifyPaymentResponse | null>(null);
+  const [verificationError, setVerificationError] = useState<string | null>(null);
+  const [isVerifying, setIsVerifying] = useState(false);
+
+  useEffect(() => {
+    if (result?.status === "success" && result.listing_id) {
+      window.location.replace(`/listings/${result.listing_id}`);
+    }
+  }, [result]);
+
+  const verifyAgain = async () => {
+    if (!txRef || attempts >= 3 || isVerifying) return;
+    setAttempts((value) => value + 1);
+    setIsVerifying(true);
+    setVerificationError(null);
+    try {
+      const response = await api.post<VerifyPaymentResponse>("/payments/verify", { tx_ref: txRef });
+      setResult(response);
+    } catch (error) {
+      setVerificationError(error instanceof Error ? error.message : "Could not confirm payment.");
+    } finally {
+      setIsVerifying(false);
+    }
+  };
 
   useEffect(() => {
     if (txRef && !hasVerifiedRef.current) {
       hasVerifiedRef.current = true;
-      verifyPayment.mutate(txRef);
+      void verifyAgain();
     }
     // Only ever run once per tx_ref, on mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [txRef]);
+  }, [txRef]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!txRef || verifyPayment.data?.status !== "pending" || attempts >= 3) return;
+    if (!txRef || result?.status !== "pending" || attempts >= 3) return;
     // Chapa can redirect before its verify endpoint reflects a completed
     // payment. Retry a few times rather than leaving the user stuck.
     const timer = setTimeout(() => {
       setAttempts((value) => value + 1);
-      verifyPayment.mutate(txRef);
+      void verifyAgain();
     }, 3000);
     return () => clearTimeout(timer);
-  }, [attempts, txRef, verifyPayment.data?.status]);
+  }, [attempts, txRef, result?.status]); 
 
   const handleRetry = (listingId: string) => {
     retryPayment.mutate(listingId, {
@@ -58,7 +81,8 @@ function PaymentSuccessContent() {
     );
   }
 
-  if (verifyPayment.isPending || verifyPayment.isIdle) {
+  // The response is authoritative once it exists. 
+  if (!result && !verificationError && (isVerifying || attempts === 0)) {
     return (
       <div className="text-center space-y-3">
         <Loader2 size={32} className="mx-auto animate-spin text-neutral-400" />
@@ -68,14 +92,24 @@ function PaymentSuccessContent() {
     );
   }
 
-  if (verifyPayment.isError) {
+  if (verificationError) {
     return (
       <div className="text-center space-y-3">
         <XCircle size={40} className="mx-auto text-red-500" />
         <p className="text-sm font-bold text-neutral-900">Couldn&apos;t confirm this payment.</p>
         <p className="text-xs text-neutral-600 max-w-xs mx-auto">
-          {(verifyPayment.error as Error).message || "Something went wrong reaching the payment provider."}
+          {verificationError}
         </p>
+        {attempts < 3 && (
+          <button
+            type="button"
+            onClick={verifyAgain}
+            disabled={isVerifying}
+            className="inline-flex items-center rounded-2xl bg-primary px-5 py-2.5 text-xs font-bold text-primary-foreground disabled:opacity-50"
+          >
+            {isVerifying ? "Checking…" : "Check Again"}
+          </button>
+        )}
         <Link href="/dashboard/my-listings/" className="text-sm font-semibold text-primary hover:underline">
           Go to My Listings
         </Link>
@@ -83,7 +117,7 @@ function PaymentSuccessContent() {
     );
   }
 
-  if (!verifyPayment.isSuccess || !verifyPayment.data) {
+  if (!result) {
     // Shouldn't happen — isPending/isIdle/isError above should cover every
     // other state — but if the mutation lands in a state we didn't expect,
     // fail loud with a retry path instead of silently rendering nothing.
@@ -98,28 +132,14 @@ function PaymentSuccessContent() {
     );
   }
 
-  const result = verifyPayment.data;
-
   if (result.status === "success") {
     return (
       <div className="text-center space-y-4">
         <CheckCircle2 size={40} className="mx-auto text-emerald-500" />
         <div>
           <p className="text-sm font-bold text-neutral-900">Payment confirmed!</p>
-          <p className="text-xs text-neutral-600 mt-1">Your listing is now live.</p>
+          <p className="text-xs text-neutral-600 mt-1">Opening your listing…</p>
         </div>
-        {result.listing_id ? (
-          <Link
-            href={`/listings/${result.listing_id}`}
-            className="inline-flex items-center gap-2 rounded-2xl bg-primary px-5 py-2.5 text-xs font-bold text-primary-foreground"
-          >
-            View Your Listing
-          </Link>
-        ) : (
-          <Link href="/dashboard/my-listings/" className="text-sm font-semibold text-primary hover:underline">
-            Go to My Listings
-          </Link>
-        )}
       </div>
     );
   }

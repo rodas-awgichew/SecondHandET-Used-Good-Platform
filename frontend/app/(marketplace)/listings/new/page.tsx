@@ -14,7 +14,8 @@ import {
   X, 
   Loader2,
   AlertCircle,
-  Star
+  Star,
+  ShieldCheck
 } from "lucide-react";
 
 const CONDITIONS: { id: Condition; label: string; desc: string }[] = [
@@ -129,6 +130,17 @@ export default function CreateListingPage() {
   const uploadedImages = images.filter((img): img is UploadSlot & { url: string; public_id: string } => img.status === "done");
   const isUploadingImages = images.some((img) => img.status === "uploading");
 
+  const paymentErrorMessage = createListing.error instanceof Error
+    ? createListing.error.message
+    : "We couldn't start payment right now.";
+  const friendlyPaymentError = paymentErrorMessage.includes("Invalid Phone number")
+    ? "Your account phone number needs updating before payment. Update it in your profile and try again."
+    : paymentErrorMessage.includes("Could not reach the payment provider")
+    ? "Payment service is temporarily unreachable. Your listing was saved; please try again in a moment."
+    : paymentErrorMessage.includes("Chapa rejected")
+    ? "Payment service rejected this request. Please check your account details and try again."
+    : paymentErrorMessage;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!categoryId) return;
@@ -173,6 +185,28 @@ export default function CreateListingPage() {
         <p className="text-sm font-bold text-neutral-900">Log in to post an item.</p>
         <Link href="/login" className="text-sm font-semibold text-primary hover:underline">
           Log in
+        </Link>
+      </div>
+    );
+  }
+
+  if (!me.is_verified) {
+    const verificationMessage = me.id_verification_status === "pending"
+      ? "Your identity documents are being reviewed. You can post an item after approval."
+      : me.id_verification_status === "rejected"
+      ? "Your identity verification was not approved. Please resubmit your documents before posting an item."
+      : "Identity verification is required before you can post an item.";
+
+    return (
+      <div className="mx-auto max-w-xl space-y-4 py-16 text-center">
+        <ShieldCheck size={40} className="mx-auto text-primary" />
+        <h1 className="text-2xl font-black text-neutral-900">Verify your identity first</h1>
+        <p className="text-sm font-medium text-neutral-600">{verificationMessage}</p>
+        <Link
+          href="/dashboard/verify-id"
+          className="inline-flex items-center justify-center rounded-2xl bg-primary px-5 py-3 text-sm font-bold text-primary-foreground"
+        >
+          {me.id_verification_status === "pending" ? "View verification status" : "Verify identity"}
         </Link>
       </div>
     );
@@ -427,9 +461,10 @@ export default function CreateListingPage() {
         </p>
 
         {createListing.isError && (
-          <p className="text-xs font-semibold text-red-600 text-center">
-            {(createListing.error as Error).message || "Couldn't publish this listing — try again."}
-          </p>
+          <div className="space-y-1 text-center" role="alert">
+            <p className="text-xs font-semibold text-red-600">{friendlyPaymentError}</p>
+            <p className="text-[11px] text-neutral-600">No listing fee was charged. You can correct the issue and submit again.</p>
+          </div>
         )}
 
         {/* Submit Action */}

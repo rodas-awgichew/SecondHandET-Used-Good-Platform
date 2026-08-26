@@ -30,9 +30,10 @@ class Settings(BaseSettings):
     CLOUDINARY_API_SECRET: str = ""
 
     # CORS
-    FRONTEND_ORIGIN: str = "http://localhost:3000"
+    FRONTEND_ORIGIN: str = "https://second-hand-et-used-good-platform-hun7lqw17-sadorras-projects.vercel.app"
+    CORS_ORIGINS: str = ""
 
-    BACKEND_PUBLIC_URL: str = "http://localhost:8000"
+    BACKEND_PUBLIC_URL: str = "https://secondhandet-used-good-platform.onrender.com"
 
 
     # Chapa
@@ -42,6 +43,13 @@ class Settings(BaseSettings):
     LISTING_FEE_BASIC: str = "100"
     LISTING_FEE_FEATURED: str = "250"
     FEATURED_DURATION_DAYS: int = 14
+    CHAPA_CALLBACK_URL: str = ""
+    CHAPA_RETURN_URL: str = "" 
+    # Telegram
+    TELEGRAM_BOT_TOKEN: str = ""
+    TELEGRAM_CHANNEL_ID: str = ""
+    # Public frontend origin used in links posted outside the local network.
+    TELEGRAM_LISTING_BASE_URL: str = ""
 
 
 settings = Settings()

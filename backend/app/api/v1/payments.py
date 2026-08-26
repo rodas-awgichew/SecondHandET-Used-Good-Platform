@@ -1,7 +1,8 @@
 import logging
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,6 +48,9 @@ async def _apply_payment_result(tx_ref: str, chapa_status: str, db: AsyncSession
                 listing.payment_status = ListingPaymentStatus.paid
                 if payment.tier == ListingTier.featured:
                     listing.featured_until = now + timedelta(days=settings.FEATURED_DURATION_DAYS)
+    elif chapa_status in ("pending", "processing"):
+        # Genuinely still in progress on Chapa's side 
+        pass
     else:
         payment.status = PaymentStatus.failed
         if payment.listing_id:
@@ -117,3 +121,22 @@ async def chapa_webhook(request: Request, db: AsyncSession = Depends(get_db)):
     await _apply_payment_result(tx_ref, chapa_status, db)
 
     return {"received": True}
+
+
+@router.get("/chapa/webhook")
+async def chapa_callback_redirect(
+    tx_ref: str | None = Query(default=None),
+    trx_ref: str | None = Query(default=None),
+):
+    """Bridge Chapa browser callbacks to the frontend confirmation page.
+
+    Some Chapa flows use ``callback_url`` as a browser redirect and send a
+    GET request, while the signed POST webhook is still the authoritative
+    server-to-server notification. This route never changes payment state.
+    """
+    reference = tx_ref or trx_ref
+    target = settings.CHAPA_RETURN_URL or f"{settings.FRONTEND_ORIGIN}/payment/success"
+    if reference:
+        separator = "&" if "?" in target else "?"
+        target = f"{target}{separator}tx_ref={reference}"
+    return RedirectResponse(url=target, status_code=status.HTTP_303_SEE_OTHER)
