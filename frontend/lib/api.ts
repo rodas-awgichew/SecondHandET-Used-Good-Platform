@@ -1,4 +1,6 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "https://secondhandet-used-good-platform.onrender.com";
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL ??
+  "https://secondhandet-used-good-platform.onrender.com/api/v1";
 const REQUEST_TIMEOUT_MS = 20000;
 
 function getAccessToken(): string | null {
