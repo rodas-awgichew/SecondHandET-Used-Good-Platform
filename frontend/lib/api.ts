@@ -1,4 +1,8 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
+export const API_URL =
+  process.env.NEXT_PUBLIC_API_URL ||
+  (process.env.NODE_ENV === "development"
+    ? "http://localhost:8000/api/v1"
+    : "https://secondhandet-used-good-platform.onrender.com/api/v1");
 const REQUEST_TIMEOUT_MS = 20000;
 
 function validationMessage(detail: unknown): string | null {

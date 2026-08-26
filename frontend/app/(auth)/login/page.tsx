@@ -7,9 +7,8 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { loginSchema, LoginInput } from "@/lib/schemas";
 import { useLogin } from "@/hooks/useAuth";
+import { API_URL } from "@/lib/api";
 import { Mail, Lock, Loader2, AlertCircle, Eye, EyeOff } from "lucide-react";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
 
 export default function LoginPage() {
   return (
