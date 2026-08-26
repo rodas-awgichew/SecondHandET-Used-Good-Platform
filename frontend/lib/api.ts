@@ -1,6 +1,64 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
 const REQUEST_TIMEOUT_MS = 20000;
 
+function validationMessage(detail: unknown): string | null {
+  if (!Array.isArray(detail)) return null;
+
+  const messages = detail
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const message = "msg" in item ? item.msg : null;
+      const field = "loc" in item && Array.isArray(item.loc) ? item.loc.at(-1) : null;
+      return typeof message === "string"
+        ? field && field !== "body"
+          ? `${String(field)}: ${message}`
+          : message
+        : null;
+    })
+    .filter((message): message is string => Boolean(message));
+
+  return messages.length ? messages.join(". ") : null;
+}
+
+function friendlyErrorMessage(status: number, detail: unknown): string {
+  if (typeof detail === "string" && detail.trim()) return detail;
+
+  const validation = validationMessage(detail);
+  if (validation) return validation;
+
+  switch (status) {
+    case 400:
+      return "That request could not be completed. Please check your information and try again.";
+    case 401:
+      return "Your session has expired. Please sign in again.";
+    case 403:
+      return "You do not have permission to do that.";
+    case 404:
+      return "We could not find what you were looking for.";
+    case 409:
+      return "Those details are already in use. Please try different ones.";
+    case 429:
+      return "Too many attempts. Please wait a moment and try again.";
+    case 502:
+    case 503:
+      return "The service is temporarily unavailable. Please try again shortly.";
+    default:
+      return status >= 500
+        ? "Something went wrong on our side. Please try again shortly."
+        : `Request failed with status ${status}. Please try again.`;
+  }
+}
+
+function networkErrorMessage(error: unknown): string | null {
+  if (error instanceof DOMException && error.name === "AbortError") {
+    return "The server took too long to respond. Please try again.";
+  }
+  if (error instanceof TypeError && /fetch|network/i.test(error.message)) {
+    return "We could not connect to the server. Check your internet connection and try again.";
+  }
+  return null;
+}
+
 function getAccessToken(): string | null {
   if (typeof window === "undefined") return null;
   return localStorage.getItem("access_token");
@@ -65,20 +123,13 @@ async function request<T>(path: string, options: RequestInit = {}, retry = true)
 
     if (!res.ok) {
       const errorData = await res.json().catch(() => null);
-      const message =
-        errorData && typeof errorData.detail === "string"
-          ? errorData.detail
-          : `Request failed with status ${res.status}`;
-      throw new Error(message);
+      throw new Error(friendlyErrorMessage(res.status, errorData?.detail));
     }
 
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   } catch (err) {
-    if ((err as Error).name === "AbortError") {
-      throw new Error("The server took too long to respond. Please try again.");
-    }
-    throw err;
+    throw new Error(networkErrorMessage(err) ?? (err instanceof Error ? err.message : "Something went wrong. Please try again."));
   } finally {
     clearTimeout(timeout);
   }
