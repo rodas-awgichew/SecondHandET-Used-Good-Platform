@@ -12,7 +12,7 @@ python-multipart
 redis
 httpx
 pillow
-
+greenlet
 pytest
 black
 cloudinary
