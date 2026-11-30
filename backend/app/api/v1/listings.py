@@ -21,7 +21,7 @@ from app.models.listing import (
 )
 from app.models.listing_image import ListingImage
 from app.models.payment import Payment, PaymentStatus
-from app.models.user import IDVerificationStatus, User
+from app.models.user import User
 from app.schemas.listing import (
     ListingCreate,
     ListingDetail,
@@ -137,20 +137,6 @@ async def create_listing(
     The listing only becomes visible once payment is confirmed, via either
     the webhook or the return-page's call to /payments/verify.
     """
-    if not current_user.is_verified:
-        detail_by_status = {
-            IDVerificationStatus.not_submitted: "Identity verification is required before you can create a listing. Submit your ID for review first.",
-            IDVerificationStatus.pending: "Your identity verification is still under review. You can create a listing once it is approved.",
-            IDVerificationStatus.rejected: "Your identity verification was not approved. Resubmit your ID before creating a listing.",
-        }
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=detail_by_status.get(
-                current_user.id_verification_status,
-                "Identity verification is required before you can create a listing.",
-            ),
-        )
-
     category = await db.get(Category, payload.category_id)
     if category is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Category does not exist")
@@ -215,9 +201,8 @@ async def search_listings(
     page_size: int = Query(default=20, ge=1, le=50),
     db: AsyncSession = Depends(get_db),
 ):
-    # Only active AND paid listings are publicly visible — an unpaid draft
-    # (payment still pending/failed) never shows up here, regardless of
-    # status, since it was never actually purchased.
+    """Public search endpoint — only returns listings that are both
+    active and paid."""
     conditions = [
         Listing.status == ListingStatus.active,
         Listing.payment_status == ListingPaymentStatus.paid,

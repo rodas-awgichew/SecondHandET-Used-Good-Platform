@@ -57,11 +57,7 @@ class Listing(Base, IDMixin, TimestampMixin):
     city: Mapped[str] = mapped_column(String(120))
     neighborhood: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     address: Mapped[Optional[str]] = mapped_column(String(250), nullable=True)
-    # Populated only when category = "Other" — free-text note on what the
-    # item actually is. Doesn't feed search/filter; it's a low-cost signal
-    # for periodically reviewing what's showing up outside our fixed
-    # taxonomy, so category coverage can be expanded from real data instead
-    # of guessing.
+   
     category_note: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     status: Mapped[ListingStatus] = mapped_column(
         SAEnum(ListingStatus, name="listing_status_enum"), default=ListingStatus.active
